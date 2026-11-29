@@ -36,7 +36,12 @@ async function renderDashboard({ plan = 'free', claimStatus = 'none', demoStats 
   await waitFor(() => expect(api.get).toHaveBeenCalledWith('/api/trades/history?type=demo&limit=50'));
 }
 
+let beacon;
+const beaconCalls = (suffix) => beacon.mock.calls.filter(([url]) => url.endsWith(suffix));
+
 beforeEach(() => {
+  beacon = vi.fn(() => true);
+  Object.defineProperty(navigator, 'sendBeacon', { configurable: true, value: beacon });
   api.get.mockReset();
   window.localStorage.clear();
 });
@@ -88,4 +93,29 @@ test('no next step while the claim status is still loading', async () => {
   await screen.findByText('Save Settings');
 
   expect(card()).not.toBeInTheDocument();
+});
+
+test('the next-step view beacon fires once when the card renders', async () => {
+  await renderDashboard();
+  await waitFor(() => expect(card()).toBeInTheDocument());
+
+  expect(beaconCalls('/api/funnel/next-step-view')).toHaveLength(1);
+  expect(beaconCalls('/api/funnel/next-step-click')).toHaveLength(0);
+});
+
+test('no next-step view beacon when the card does not render', async () => {
+  await renderDashboard({ demoStats: NONE });
+
+  expect(card()).not.toBeInTheDocument();
+  expect(beaconCalls('/api/funnel/next-step-view')).toHaveLength(0);
+});
+
+test('clicking the Pro CTA fires the click beacon without blocking navigation', async () => {
+  await renderDashboard();
+  await waitFor(() => expect(card()).toBeInTheDocument());
+
+  const notPrevented = fireEvent.click(screen.getByRole('link', { name: /Get Pro/ }));
+
+  expect(notPrevented).toBe(true);
+  expect(beaconCalls('/api/funnel/next-step-click')).toHaveLength(1);
 });

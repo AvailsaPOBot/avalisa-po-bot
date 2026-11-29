@@ -1,10 +1,11 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import api from '../lib/api';
 import { AFFILIATE_LINK } from '../lib/affiliate';
 import { appendCheckoutEmail, WHOP_PRO_MONTHLY_CHECKOUT_URL } from '../lib/checkout';
 import { useAuth } from '../hooks/useAuth';
 import { usePhoneLike } from '../lib/device';
+import { trackNextStepView, trackNextStepClick } from '../lib/funnel';
 import toast from 'react-hot-toast';
 
 const VALID_TABS = ['settings', 'history', 'bots', 'admin'];
@@ -76,6 +77,16 @@ function hasCompletedReviewAsk() {
   }
 }
 
+// Mounts only when the next-step card is rendered; fires the view once per page load.
+function NextStepViewBeacon({ sentRef }) {
+  useEffect(() => {
+    if (sentRef.current) return;
+    sentRef.current = true;
+    trackNextStepView();
+  }, [sentRef]);
+  return null;
+}
+
 export default function Dashboard() {
   const { user } = useAuth();
   const phone = usePhoneLike();
@@ -99,6 +110,7 @@ export default function Dashboard() {
   const [searchParams] = useSearchParams();
   const initialTab = VALID_TABS.includes(searchParams.get('tab')) ? searchParams.get('tab') : 'settings';
   const [activeTab, setActiveTab] = useState(initialTab);
+  const nextStepViewSent = useRef(false);
 
   useEffect(() => {
     const t = searchParams.get('tab');
@@ -790,12 +802,13 @@ export default function Dashboard() {
       {/* Next step for Demo users who have traded — settings tab */}
       {activeTab === 'settings' && shouldShowNextStep && (
         <div className="card mt-6" data-testid="next-step-card">
+          <NextStepViewBeacon sentRef={nextStepViewSent} />
           <h2 className="text-lg font-semibold text-white mb-1">After your 10 free Demo trades</h2>
           <p className="text-gray-400 text-sm mb-4">
             The Demo plan covers 10 trades. Pro removes the limit: $29/month (renews every month until you cancel) or $119 one-time. Thinking about a real account? Read our demo-to-real guide first. Trading is high risk; never deposit money you can't afford to lose.
           </p>
           <div className="flex flex-wrap gap-3">
-            <a href={appendCheckoutEmail(WHOP_PRO_MONTHLY_CHECKOUT_URL, user?.email)} target="_blank" rel="noreferrer" className="btn-primary text-sm py-2 px-4">Get Pro — $29/month</a>
+            <a href={appendCheckoutEmail(WHOP_PRO_MONTHLY_CHECKOUT_URL, user?.email)} target="_blank" rel="noreferrer" onClick={trackNextStepClick} className="btn-primary text-sm py-2 px-4">Get Pro — $29/month</a>
             <a href="/guide/pocket-option-demo-to-real-account.html" className="btn-outline text-sm py-2 px-4">Read the demo-to-real guide</a>
             <Link to="/pricing" className="btn-outline text-sm py-2 px-4">See all plans</Link>
             <button type="button" onClick={dismissNextStep} className="text-sm text-gray-400 underline">Not now</button>

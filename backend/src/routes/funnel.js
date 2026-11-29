@@ -44,4 +44,28 @@ router.post('/pricing-view', (req, res) => {
   return res.status(204).end();
 });
 
+// POST /api/funnel/next-step-view — public, asynchronous dashboard next-step card view signal.
+router.post('/next-step-view', (req, res) => {
+  // Do not read req.body here. This fixed event cannot become an arbitrary event writer.
+  try {
+    recordFunnelEvent(prisma, 'next_step_card_view');
+  } catch (err) {
+    // Intentionally ignored.
+  }
+
+  return res.status(204).end();
+});
+
+// POST /api/funnel/next-step-click — public, asynchronous next-step card Pro CTA click signal.
+router.post('/next-step-click', (req, res) => {
+  // Do not read req.body here. The CTA is fixed server-side.
+  try {
+    recordFunnelEvent(prisma, 'next_step_card_click', { meta: { cta: 'pro_monthly' } });
+  } catch (err) {
+    // Intentionally ignored.
+  }
+
+  return res.status(204).end();
+});
+
 module.exports = router;
