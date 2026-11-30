@@ -15,7 +15,17 @@ export function AuthProvider({ children }) {
 
     api.get('/api/auth/me')
       .then(res => { setUser(res.data); localStorage.setItem('user', JSON.stringify(res.data)); })
-      .catch(() => { localStorage.removeItem('jwt'); localStorage.removeItem('user'); setUser(null); })
+      .catch(err => {
+        // Sign out only when the server answered and refused the session:
+        // 401 = bad/expired token or deleted user (middleware), 404 = user gone (/me).
+        // Offline, timeout or 5xx while the backend wakes: keep the session.
+        const status = err?.response?.status;
+        if (status === 401 || status === 404) {
+          localStorage.removeItem('jwt');
+          localStorage.removeItem('user');
+          setUser(null);
+        }
+      })
       .finally(() => setLoading(false));
   }, []);
 
