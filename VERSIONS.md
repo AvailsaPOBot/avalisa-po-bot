@@ -45,11 +45,12 @@ byte-for-byte to `dashboard/public/webapp-bot/runtime.js`):
 - **F2. Stop then Start can no longer place two orders.** Every cycle carries a generation
   token; a cycle cancelled by Stop never clicks, cannot stop the new run and cannot arm a
   trade.
-- **A tapped order is only placed on the expiry the bot confirmed.** If Pocket Option shows
-  another expiry at the last look before the tap (changed while the amount was typed, left
-  pending in the picker, committed by a popup's close tap) or none can be read, the bot stops
-  and says why instead of ordering. An order above $1 that goes out by re-using a captured
-  socket frame is checked against the page before it is sent, but its own expiry still comes
+- **The bot's tapped orders are only placed on the expiry the bot confirmed.** If Pocket
+  Option shows another expiry at the last look before the tap (changed while the amount was
+  typed, left pending in the picker, committed by a popup's close tap) or none can be read,
+  the bot stops and says why instead of ordering. Not covered: the manual trade button (no
+  expiry check), and a bot order above $1 that goes out by re-using a captured socket frame.
+  That one is checked against the page before it is sent, but its own expiry still comes
   from the earlier order (see "Known and NOT changed").
 - **A Martingale stop at the device's amount ceiling keeps its reason on screen** and arms no
   further trade; a quick Start after it places one order.
