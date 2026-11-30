@@ -18,7 +18,17 @@ const setMsg = (text, kind) => {
   el.className = 'msg' + (kind ? ' ' + kind : '');
 };
 
+// The backend sleeps on a free tier and can take up to a minute to wake. Without a
+// limit a stalled request left the form on "Connecting..." until Chrome gave up
+// minutes later, which reads as "the bot does not work".
+const LOGIN_TIMEOUT_MS = 75000;
+const SLOW_HINT_MS = 8000;
+let signingIn = false;
+
 async function signIn() {
+  // Enter in the password field bypasses the disabled button; without this guard a
+  // second press sent a second login request while the first was still waiting.
+  if (signingIn) return;
   const email = $('email').value.trim();
   const passwordEl = $('password');
   const password = passwordEl.value;
@@ -27,14 +37,23 @@ async function signIn() {
     return;
   }
 
+  signingIn = true;
   $('submit').disabled = true;
   setMsg('Connecting...');
+  const controller = new AbortController();
+  const abortTid = setTimeout(() => controller.abort(), LOGIN_TIMEOUT_MS);
+  const slowTid = setTimeout(
+    () => setMsg('Waking the server - this can take up to a minute...'),
+    SLOW_HINT_MS
+  );
   try {
     const res = await fetch(`${API_BASE}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password }),
+      signal: controller.signal,
     });
+    clearTimeout(slowTid);
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       setMsg(data.error || 'Login failed.', 'error');
@@ -51,8 +70,15 @@ async function signIn() {
     // swaps over instantly rather than on the next storage event.
     try { parent.postMessage({ type: 'AVALISA_AUTH_OK' }, '*'); } catch (_) {}
   } catch (err) {
-    setMsg('Login error — check your connection.', 'error');
+    if (err && err.name === 'AbortError') {
+      setMsg('The server did not answer in time. Please try again.', 'error');
+    } else {
+      setMsg('Login error — check your connection.', 'error');
+    }
   } finally {
+    clearTimeout(abortTid);
+    clearTimeout(slowTid);
+    signingIn = false;
     $('submit').disabled = false;
   }
 }
