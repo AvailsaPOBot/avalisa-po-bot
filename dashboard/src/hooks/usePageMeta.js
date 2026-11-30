@@ -4,6 +4,7 @@ export const SITE_ORIGIN = 'https://avalisabot.vercel.app';
 
 // The description index.html ships with, captured once so title-only routes can put it back.
 let defaultDescription = null;
+let defaultTitle = null;
 
 function descriptionTag() {
   return document.head.querySelector('meta[name="description"]');
@@ -16,6 +17,7 @@ export function usePageMeta({ title, description, path } = {}) {
   useEffect(() => {
     const desc = descriptionTag();
     if (desc && defaultDescription === null) defaultDescription = desc.getAttribute('content') || '';
+    if (defaultTitle === null) defaultTitle = document.title;
     if (title) document.title = title;
     if (desc) desc.setAttribute('content', description || defaultDescription || '');
 
@@ -30,5 +32,12 @@ export function usePageMeta({ title, description, path } = {}) {
     } else if (link) {
       link.remove();
     }
+    // On leaving, put the shell values back so routes that never call this hook (dashboard,
+    // webapp, forgot-password, 404) do not keep the previous page's title or canonical.
+    return () => {
+      document.title = defaultTitle;
+      if (desc) desc.setAttribute('content', defaultDescription || '');
+      document.head.querySelector('link[rel="canonical"]')?.remove();
+    };
   }, [title, description, path]);
 }

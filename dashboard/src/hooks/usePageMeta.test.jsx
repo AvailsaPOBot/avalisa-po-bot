@@ -36,4 +36,12 @@ describe('usePageMeta', () => {
     expect(canonical()).toBeNull();
     expect(description()).toBe('Site default');
   });
+
+  it('leaving a page for a route without the hook restores the shell title and drops the canonical', () => {
+    const { unmount } = render(<Page title="Pricing" description="Pricing desc" path="/pricing" />);
+    unmount();
+    expect(document.title).toBe('Shell title');
+    expect(canonical()).toBeNull();
+    expect(description()).toBe('Site default');
+  });
 });
