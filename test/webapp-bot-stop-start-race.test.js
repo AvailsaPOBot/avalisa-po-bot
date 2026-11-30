@@ -44,7 +44,9 @@ async function until(check, label, timeoutMs = 4000) {
   }
 }
 
-function load(body, { savedBot = null } = {}) {
+// `timeScale` > 1 runs the runtime's timers and clock that many times faster (only the tests
+// that wait for a trade result use it), as the reviewer's repro does.
+function load(body, { savedBot = null, timeScale = 1 } = {}) {
   const dom = new JSDOM(`<!doctype html><html><head></head><body>${body}</body></html>`, {
     url: 'https://m.pocketoption.com/en/cabinet/demo-quick-high-low/',
     runScripts: 'outside-only',
@@ -52,6 +54,13 @@ function load(body, { savedBot = null } = {}) {
   const win = dom.window;
   win.TextDecoder = TextDecoder;
   win.AbortController = AbortController;
+  if (timeScale !== 1) {
+    const realSetTimeout = win.setTimeout.bind(win);
+    win.setTimeout = (fn, ms, ...args) => realSetTimeout(fn, Math.max(0, (Number(ms) || 0) / timeScale), ...args);
+    const realNow = win.Date.now.bind(win.Date);
+    const t0 = realNow();
+    win.Date.now = () => t0 + (realNow() - t0) * timeScale;
+  }
   const hiddenNode = el => {
     for (let node = el; node && node.nodeType === 1; node = node.parentElement) {
       if (node.hasAttribute('hidden') || /display:\s*none/i.test(node.getAttribute('style') || '')) return true;
@@ -69,7 +78,8 @@ function load(body, { savedBot = null } = {}) {
   } } } };
 
   // Licence checks are queued and answered by hand while `hold` is on; everything else
-  // (and every licence check while `hold` is off) is answered at once.
+  // (and every licence check while `hold` is off) is answered at once. A queued check is
+  // answered with ALLOWED unless the test passes another licence body to it.
   const net = { hold: false, pending: [], licenseChecks: 0 };
   const reply = body => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
   win.fetch = (url) => {
@@ -77,7 +87,7 @@ function load(body, { savedBot = null } = {}) {
     if (pathname !== '/api/license/check') return Promise.resolve(reply({ success: true }));
     net.licenseChecks += 1;
     if (!net.hold) return Promise.resolve(reply(ALLOWED));
-    return new Promise(resolve => net.pending.push(() => resolve(reply(ALLOWED))));
+    return new Promise(resolve => net.pending.push(licence => resolve(reply(licence || ALLOWED))));
   };
   net.release = () => { const next = net.pending.shift(); assert.ok(next, 'a licence check is pending'); next(); };
   net.releaseAll = () => { net.hold = false; while (net.pending.length) net.pending.shift()(); };
@@ -122,6 +132,35 @@ function wireKeypad(win, openDelayMs) {
     });
   });
   return pad;
+}
+
+// PO's expiry picker: a grid of .dops__timeframes-item options, hidden until the expiry value
+// is tapped. Append it to a page with `pickerHtml(['30s', '1m', '5m'])`.
+function pickerHtml(labels) {
+  return `<div class="dops" hidden>${labels.map(l => `<div class="dops__timeframes-item">${l}</div>`).join('')}</div>`;
+}
+
+// Tapping the expiry value opens the picker `openDelayMs` later (a second tap closes it);
+// tapping an option sets PO's expiry to it and closes the picker. `picker.log` records both.
+function wirePicker(win, openDelayMs) {
+  const doc = win.document;
+  const CLOCK = { '30s': '00:00:30', '1m': '00:01:00', '5m': '00:05:00' };
+  const value = doc.querySelector('.block--expiration-inputs .value__val');
+  const grid = doc.querySelector('.dops');
+  const picker = { log: [], value };
+  value.addEventListener('click', () => {
+    if (!grid.hasAttribute('hidden')) { grid.setAttribute('hidden', ''); picker.log.push('closed'); return; }
+    picker.log.push('trigger tapped');
+    win.setTimeout(() => { grid.removeAttribute('hidden'); picker.log.push('opened'); }, openDelayMs);
+  });
+  grid.querySelectorAll('.dops__timeframes-item').forEach(option => {
+    option.addEventListener('click', () => {
+      value.textContent = CLOCK[option.textContent.trim()];
+      grid.setAttribute('hidden', '');
+      picker.log.push(`option ${option.textContent.trim()} clicked`);
+    });
+  });
+  return picker;
 }
 
 function close(ctx) {
@@ -278,5 +317,150 @@ test('a plain single Start places one order and reaches "confirming open"', asyn
     assert.ok(statuses.some(s => /bot placed CALL for \$1; confirming open/.test(String(s))), statuses.join(' | '));
     assert.equal(ctx.state.botRunning, true);
     assert.equal(ctx.state.botInTrade, true);
+  } finally { close(ctx); }
+});
+
+// F2 completion (review, 30 Nov 2026), change A: PO's expiry is checked again right before the
+// click, because it can change while the amount is being typed.
+
+test('8. expiry changes while the amount is typed: zero orders and the bot stops saying why', async () => {
+  const ctx = load(KEYPAD_PAGE);
+  try {
+    const { proof, orders, win, state } = ctx;
+    await wait(20);
+    const pad = wireKeypad(win, 300);
+    const expiry = win.document.querySelector('.block--expiration-inputs .value__val');
+    let rewritten = false;
+    // The first key the runtime taps proves the keypad is open: PO's expiry changes right then.
+    win.document.querySelectorAll('.virtual-keyboard__input').forEach(key => key.addEventListener('click', () => {
+      if (!rewritten) { rewritten = true; expiry.textContent = '00:01:00'; }
+    }));
+    await proof.startBot();
+    await wait(100);
+    assert.ok(rewritten, 'the expiry was rewritten while the keypad was open');
+    assert.ok(pad.taps >= 1, 'the amount step ran');
+    assert.equal(orders.length, 0, `orders placed: ${orders.length}`);
+    assert.equal(state.botRunning, false);
+    assert.equal(state.lastTradeStatus, 'bot stopped: Pocket Option expiry changed before the order (00:01:00 instead of 00:00:30)');
+  } finally { close(ctx); }
+});
+
+test('9. a cancelled cycle that sets 1m after the new cycle confirmed 30s never gets an order clicked on the wrong expiry', async () => {
+  const ctx = load(KEYPAD_PAGE + pickerHtml(['30s', '1m', '5m']));
+  try {
+    const { proof, win, state } = ctx;
+    await wait(20);
+    wireKeypad(win, 700);
+    const picker = wirePicker(win, 300);
+    const clicks = [];
+    win.document.querySelectorAll('.btn-call, .btn-put').forEach(button => button.addEventListener('click', () => {
+      clicks.push({ poExpirySeconds: proof.debug.parseDurationToSeconds(picker.value.textContent), confirmedExpirySeconds: state.confirmedExpirySeconds });
+    }));
+    proof.setSettings({ settings: { timeframe: 'M1' } });
+    const first = proof.startBot(); // cycle A wants 1m; PO shows 30s, so A opens the picker
+    await until(() => picker.log.includes('trigger tapped'), 'cycle A tapped the expiry');
+    proof.stopBot('user tapped Stop');
+    proof.setSettings({ settings: { timeframe: 'S30' } });
+    const second = proof.startBot(); // cycle B: 30s already set, then types the amount
+    await Promise.all([first, second]);
+    await wait(200);
+    // The interleaving really happened: B confirmed 30s, then A's late tap set 1m.
+    assert.equal(state.lastExpiryStatus, '30s: already set');
+    assert.ok(picker.log.includes('option 1m clicked'), picker.log.join(' | '));
+    for (const click of clicks) {
+      assert.equal(click.poExpirySeconds, click.confirmedExpirySeconds,
+        `order clicked on PO expiry ${click.poExpirySeconds}s while the bot confirmed ${click.confirmedExpirySeconds}s`);
+    }
+  } finally { close(ctx); }
+});
+
+test('10. keypad page, expiry untouched: a plain Start places exactly one order', async () => {
+  const ctx = load(KEYPAD_PAGE);
+  try {
+    const { proof, orders, win, state, statuses } = ctx;
+    await wait(20);
+    const pad = wireKeypad(win, 300);
+    assert.equal(await proof.startBot(), true);
+    await wait(100);
+    assert.equal(pad.value, '1', 'amount typed');
+    assert.equal(orders.length, 1, `orders placed: ${orders.length}`);
+    assert.equal(state.botRunning, true);
+    assert.equal(state.confirmedExpirySeconds, 30);
+    assert.ok(statuses.some(s => /bot placed CALL for \$1; confirming open/.test(String(s))), statuses.join(' | '));
+  } finally { close(ctx); }
+});
+
+// Tests 11-13 kill the single-check mutants the review listed as surviving.
+
+test('11. a cancelled cycle whose licence check answers allowed:false after Stop then Start does not stop the new bot', async () => {
+  const ctx = load(INPUT_PAGE);
+  try {
+    const { proof, net, orders, statuses, state } = ctx;
+    await wait(20);
+    net.hold = true;
+    const firstStart = proof.startBot();
+    await net.waitPending(1, 'Start licence check');
+    net.release();
+    await net.waitPending(1, 'first cycle licence check'); // cycle A parked in ensureTradeAccess
+    proof.stopBot('user tapped Stop');
+    const secondStart = proof.startBot();
+    await net.waitPending(2, 'second Start licence check');
+    net.pending.splice(1, 1)[0](); // the second Start is allowed
+    await net.waitPending(2, 'second cycle licence check'); // cycle B parked too
+    net.pending.shift()({ allowed: false, reason: 'trade limit reached' }); // cycle A is refused
+    await firstStart;
+    assert.ok(statuses.some(s => /blocked: trade limit reached/.test(String(s))), 'cycle A really got the refusal');
+    assert.equal(state.botRunning, true, 'new bot still running after the old cycle was refused');
+    net.releaseAll();
+    await secondStart;
+    await wait(100);
+    assert.equal(state.botRunning, true);
+    assert.equal(orders.length, 1, `orders placed: ${orders.length}`);
+  } finally { close(ctx); }
+});
+
+test('12. a cancelled cycle whose expiry step fails after Stop then Start does not stop the new bot', async () => {
+  const ctx = load(INPUT_PAGE + pickerHtml(['30s', '5m'])); // 1m is not offered
+  try {
+    const { proof, net, orders, state } = ctx;
+    await wait(20);
+    const picker = wirePicker(ctx.win, 300);
+    proof.setSettings({ settings: { timeframe: 'M1' } });
+    const firstStart = proof.startBot(); // cycle A asks for 1m and opens the picker
+    await until(() => picker.log.includes('trigger tapped'), 'cycle A tapped the expiry');
+    net.hold = true;
+    proof.stopBot('user tapped Stop');
+    proof.setSettings({ settings: { timeframe: 'S30' } });
+    const secondStart = proof.startBot();
+    await net.waitPending(1, 'second Start licence check');
+    net.release();
+    await net.waitPending(1, 'second cycle licence check'); // new bot running, its cycle parked
+    await firstStart; // cycle A: picker opened without 1m, so its expiry step failed
+    assert.ok(picker.log.includes('opened'), picker.log.join(' | '));
+    assert.ok(!picker.log.some(e => e.startsWith('option')), 'cycle A could not pick 1m');
+    assert.equal(state.botRunning, true, 'new bot still running after the old cycle failed its expiry step');
+    net.releaseAll();
+    await secondStart;
+    await wait(100);
+    assert.equal(state.botRunning, true);
+    assert.equal(orders.length, 1, `orders placed: ${orders.length}`);
+  } finally { close(ctx); }
+});
+
+test('13. after a safe-stop on an unexpected error, a cycle still in flight places no order', async () => {
+  const ctx = load(KEYPAD_PAGE);
+  try {
+    const { proof, orders, win, state } = ctx;
+    await wait(20);
+    const pad = wireKeypad(win, 300);
+    const start = proof.startBot();
+    await pad.entered; // the cycle is waiting for the keypad
+    proof.debugStopSafely('PO page changed'); // handleBotError
+    await start;
+    await until(() => pad.value === '1' && win.document.querySelector('.modal').hasAttribute('hidden'), 'amount typed and keypad closed');
+    await wait(200);
+    assert.ok(state.lastBotError, 'safe-stop recorded');
+    assert.equal(state.botRunning, false);
+    assert.equal(orders.length, 0, `orders placed after the safe-stop: ${orders.length}`);
   } finally { close(ctx); }
 });

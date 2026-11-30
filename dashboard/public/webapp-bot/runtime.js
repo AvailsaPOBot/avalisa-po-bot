@@ -2145,6 +2145,16 @@
     persistBotState('placing');
     await prepareAmountAsync(amount);
     if (generation !== botGeneration) return;
+    // The amount step takes time and PO's expiry can change during it: a cycle cancelled by
+    // Stop may still be closing PO's expiry picker, and the user can touch the picker too.
+    // An order on any expiry but the confirmed one is read at the wrong moment, which makes
+    // an open trade look like a loss and doubles the ladder. Check again here: nothing can
+    // run between this check and the click.
+    const expiryAtClick = currentExpirySeconds();
+    if (expiryAtClick !== state.confirmedExpirySeconds) {
+      stopBot(`stopped: Pocket Option expiry changed before the order (${formatDurationClock(expiryAtClick || 0)} instead of ${formatDurationClock(state.confirmedExpirySeconds || 0)})`);
+      return;
+    }
     const clicked = placeDemoTrade(direction, amount, { allowProofMartingale: true, botInternal: true });
     if (!clicked) {
       state.botInTrade = false;
