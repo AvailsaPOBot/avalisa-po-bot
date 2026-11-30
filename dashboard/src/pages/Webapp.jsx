@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Check, Copy, Laptop, Monitor, Puzzle, Smartphone } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
@@ -44,8 +44,22 @@ const PHONE_STEPS = {
   ],
 };
 
+// "Copied" goes back to the button label after a moment, so a second press shows feedback again.
+export const COPIED_RESET_MS = 2000;
+function useCopiedFlag() {
+  const [copied, setCopiedState] = useState(false);
+  const timer = useRef(null);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  function setCopied(value) {
+    clearTimeout(timer.current);
+    setCopiedState(value);
+    if (value) timer.current = setTimeout(() => setCopiedState(false), COPIED_RESET_MS);
+  }
+  return [copied, setCopied];
+}
+
 function PhoneSetup({ platform }) {
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useCopiedFlag();
   const code = bookmarkCode(typeof window === 'undefined' ? 'https://avalisabot.vercel.app' : window.location.origin);
   const steps = PHONE_STEPS[platform === 'android' ? 'android' : 'ios'];
 
@@ -66,6 +80,7 @@ function PhoneSetup({ platform }) {
         <button type="button" className="avalisa-button avalisa-button--gold" onClick={copy}>
           {copied ? 'Copied' : 'Copy bookmark code'} {copied ? <Check size={17} /> : <Copy size={17} />}
         </button>
+        <span className="sr-only" role="status" aria-live="polite">{copied ? 'Bookmark code copied' : ''}</span>
       </div>
       <ol className="lux-webapp-steps lux-webapp-steps--phone">
         {steps.map(([title, text, action], i) => (
@@ -93,7 +108,7 @@ function PhoneSetup({ platform }) {
 // Social-app browsers (Instagram, TikTok, Facebook, Line, Telegram, Android WebView) have no
 // Safari / Chrome bookmark menu and block javascript: bookmarks. Say so before the steps.
 function WebViewGate() {
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useCopiedFlag();
 
   async function copyLink() {
     const link = typeof window === 'undefined' ? '' : window.location.href;
@@ -113,6 +128,7 @@ function WebViewGate() {
       <button type="button" className="avalisa-button avalisa-button--gold" onClick={copyLink}>
         {copied ? 'Link copied' : 'Copy page link'} {copied ? <Check size={17} /> : <Copy size={17} />}
       </button>
+      <span className="sr-only" role="status" aria-live="polite">{copied ? 'Page link copied' : ''}</span>
     </section>
   );
 }

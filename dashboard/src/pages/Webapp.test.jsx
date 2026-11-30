@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import Webapp from './Webapp';
+import Webapp, { COPIED_RESET_MS } from './Webapp';
+import { act } from 'react';
 
 vi.mock('../hooks/useAuth', () => ({ useAuth: () => ({ user: null }) }));
 
@@ -124,5 +125,45 @@ describe('/webapp account copy', () => {
     const { container } = renderWebapp();
     expect(container).toHaveTextContent('Trading involves risk and Avalisa does not guarantee profits.');
     expect(container.textContent).not.toMatch(/\bAI\b|win rate|guaranteed/i);
+  });
+});
+
+describe('/webapp copy feedback', () => {
+  test('"Copied" resets after a moment so a second press shows feedback again, and is announced', async () => {
+    setUserAgent(SAFARI_IPHONE);
+    const writeText = vi.fn().mockResolvedValue();
+    Object.defineProperty(window.navigator, 'clipboard', { value: { writeText }, configurable: true });
+    vi.useFakeTimers();
+    try {
+      renderWebapp();
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: /copy bookmark code/i })); });
+      expect(screen.getByRole('button', { name: /^copied/i })).toBeInTheDocument();
+      expect(screen.getByText('Bookmark code copied')).toHaveAttribute('aria-live', 'polite');
+
+      await act(async () => { vi.advanceTimersByTime(COPIED_RESET_MS); });
+      expect(screen.getByRole('button', { name: /copy bookmark code/i })).toBeInTheDocument();
+      expect(screen.queryByText('Bookmark code copied')).toBeNull();
+
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: /copy bookmark code/i })); });
+      expect(screen.getByRole('button', { name: /^copied/i })).toBeInTheDocument();
+      expect(writeText).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('the reset timer is cleared when the page unmounts', async () => {
+    setUserAgent(SAFARI_IPHONE);
+    Object.defineProperty(window.navigator, 'clipboard', { value: { writeText: vi.fn().mockResolvedValue() }, configurable: true });
+    vi.useFakeTimers();
+    try {
+      const { unmount } = renderWebapp();
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: /copy bookmark code/i })); });
+      expect(vi.getTimerCount()).toBeGreaterThan(0);
+      unmount();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
