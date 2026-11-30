@@ -15,7 +15,7 @@ function getOverlayHTML() {
           <span>Avalisa PO Bot</span>
           <span id="av-build-badge" class="av-build-badge" title="Loaded extension build">v${manifestVersion}</span>
         </span>
-        <button id="av-close" class="av-icon-btn">✕</button>
+        <button id="av-close" class="av-icon-btn" type="button" aria-label="Close Avalisa panel" title="Close Avalisa panel"><span aria-hidden="true">✕</span></button>
       </div>
 
       <div id="av-auth-section" class="av-section">
