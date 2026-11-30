@@ -552,3 +552,20 @@ test('19. A Start or Stop while the session-record removal is pending gives no s
     }
   }
 });
+
+// Tests 20 and 21 (review of the savedAt check): the exact bound, and the reason condition.
+test('20. A failed write with an identical ladder saved 1 ms before this write started gives no note and keeps the session record', async () => {
+  for (const [name, license, allowanceBlock, reason] of REASONS) {
+    const h = staleLadderStop(name, license, allowanceBlock,
+      { reason, currentAmount: 4, martingaleStep: 2, savedAt: T0 - 1 });
+    await assertNoNoteSessionKept(h, name);
+  }
+});
+
+test('21. A failed write with a fresh ladder of another reason at the same amount and step gives no note and keeps the session record', async () => {
+  for (const [name, license, allowanceBlock] of REASONS) {
+    const h = staleLadderStop(name, license, allowanceBlock,
+      { reason: 'payout_halt', currentAmount: 4, martingaleStep: 2, savedAt: T0 });
+    await assertNoNoteSessionKept(h, name);
+  }
+});
