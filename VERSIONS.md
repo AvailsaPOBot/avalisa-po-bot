@@ -50,7 +50,9 @@ byte-for-byte to `dashboard/public/webapp-bot/runtime.js`):
 - **The bot's tapped orders are only placed on the expiry the bot confirmed.** If Pocket
   Option shows another expiry at the last look before the tap (changed while the amount was
   typed, left pending in the picker, committed by a popup's close tap) or none can be read,
-  the bot stops and says why instead of ordering. Not covered: the manual trade button (no
+  the bot stops and says why instead of ordering. As with every stop on the phone, a recovery
+  ladder that was running is not resumed: the next Start begins at the start amount. Not
+  covered: the manual trade button (no
   expiry check), and a bot order above $1 that goes out by re-using a captured socket frame.
   That one is checked against the page before it is sent, but its own expiry still comes
   from the earlier order (see "Known and NOT changed").
