@@ -93,19 +93,34 @@ async function submitClaim(poUid) {
       setClaimStatus('✅ Claim submitted. Pro unlocks automatically once Pocket Option confirms your registration, and we email you.', '#34d399');
       document.getElementById('av-claim-uid-input').style.display = 'none';
     } else if (data.error) {
-      const err = data.error;
-      if (err.includes('under review')) {
-        setClaimStatus('⏳ Your claim is under review.', '#f59e0b');
-      } else if (err.includes('already been approved')) {
-        setClaimStatus('✅ Already approved! Refresh to see your plan.', '#34d399');
-      } else if (err.includes('already linked to another account') || err.includes('already been claimed')) {
-        setClaimStatus('❌ This UID is already linked to another account.', '#f87171');
-      } else {
-        setClaimStatus(`❌ ${err}`, '#f87171');
-      }
+      showClaimError(data.error);
     }
   } catch (err) {
-    setClaimStatus('❌ Network error. Please try again.', '#f87171');
+    // The backend answers every refused claim (UID taken, already under review,
+    // already approved, account linked to another UID) with HTTP 400, and apiPost
+    // throws those as Error(data.error). They used to land here and read
+    // "Network error. Please try again." so the user retried a claim that can never
+    // succeed. Only a real network failure or timeout keeps that message.
+    const serverError = err && err.name !== 'AbortError' && err.name !== 'TypeError'
+      && typeof err.message === 'string' && err.message && !/^HTTP \d+$/.test(err.message)
+      ? err.message : '';
+    if (serverError) {
+      showClaimError(serverError);
+    } else {
+      setClaimStatus('❌ Network error. Please try again.', '#f87171');
+    }
+  }
+}
+
+function showClaimError(err) {
+  if (err.includes('under review')) {
+    setClaimStatus('⏳ Your claim is under review.', '#f59e0b');
+  } else if (err.includes('already been approved')) {
+    setClaimStatus('✅ Already approved! Refresh to see your plan.', '#34d399');
+  } else if (err.includes('already linked to another account') || err.includes('already been claimed')) {
+    setClaimStatus('❌ This UID is already linked to another account.', '#f87171');
+  } else {
+    setClaimStatus(`❌ ${escapeClaimHtml(err)}`, '#f87171');
   }
 }
 
