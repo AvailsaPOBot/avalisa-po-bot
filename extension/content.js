@@ -253,8 +253,8 @@ function persistRuntimeSession(phase = 'running') {
 // v2.4.8: when a safety stop fires mid-ladder, keep the ladder position so the
 // next Start can resume the recovery instead of restarting at step 0 — an
 // abandoned half-ladder is realized loss for the user. Manual Stop clears it.
-function preservePausedLadder(reason) {
-  if (typeof AvalisaTelemetry !== 'undefined') AvalisaTelemetry.event('pause', reason);
+function preservePausedLadder(reason, { telemetry = true } = {}) {
+  if (telemetry && typeof AvalisaTelemetry !== 'undefined') AvalisaTelemetry.event('pause', reason);
   if (typeof chrome === 'undefined' || !chrome.storage?.local) return Promise.resolve(false);
   const startAmount = parseFloat(state.settings?.startAmount) || 1.0;
   const midLadder = (state.martingaleStep || 0) > 0 || (state.currentAmount || 0) > startAmount;
@@ -975,6 +975,19 @@ async function runTradeCycleUnsafe(generation) {
     }
     state.running = false;
     updateUI();
+    // A licence stop in the middle of a ladder used to throw the recovery away: the next
+    // Start began again at step 0. Save it, as the payout halt does. Stop first, save after.
+    // No telemetry on the network branch: that upload would fail too, and its retry messages
+    // would replace this status.
+    const ladderSaved = license._networkError
+      ? await preservePausedLadder('license_network', { telemetry: false })
+      : await preservePausedLadder('license_limit');
+    if (ladderSaved && !state.running && state.cycleGeneration === generation) {
+      const minutes = Math.round(PAUSED_LADDER_MAX_AGE_MS / 60000);
+      updateStatus('error', license._networkError
+        ? 'Network error — check connection. Ladder saved — press Start to resume.'
+        : `${license.reason || 'Limit reached'} — ladder saved for ${minutes} minutes`);
+    }
     return;
   }
 
@@ -985,6 +998,10 @@ async function runTradeCycleUnsafe(generation) {
     state.stopRequested = true;
     updateUI();
     showLimitReachedMessage({ reason: aiAllowanceBlock.reason });
+    if (await preservePausedLadder('ai_allowance') && !state.running && state.cycleGeneration === generation) {
+      const minutes = Math.round(PAUSED_LADDER_MAX_AGE_MS / 60000);
+      updateStatus('error', `${aiAllowanceBlock.reason} — ladder saved for ${minutes} minutes`);
+    }
     return;
   }
 
