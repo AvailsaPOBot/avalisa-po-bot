@@ -302,6 +302,18 @@ async function consumePausedLadder(settings) {
   return saved;
 }
 
+// A licence or allowance stop in the middle of a ladder used to throw the recovery away: the
+// next Start began again at step 0. This saves it, as the payout halt does. It is called only
+// after the bot has been stopped and can never change that stop: no telemetry (a failed
+// upload's retry messages would replace the stop status, and at step 0 nothing may change at
+// all), and a storage failure only means there is no "ladder saved" note. Returns true when a
+// ladder was saved and no Start or Stop happened in the meantime.
+async function saveLadderAfterStop(reason, generation) {
+  let saved = false;
+  try { saved = await preservePausedLadder(reason, { telemetry: false }); } catch (_) {}
+  return saved && !state.running && state.cycleGeneration === generation;
+}
+
 function clearRuntimeSession() {
   if (typeof chrome === 'undefined' || !chrome.storage?.local) return Promise.resolve(false);
   return new Promise(resolve => chrome.storage.local.remove([RUNTIME_SESSION_KEY], () => resolve(true)));
@@ -975,17 +987,11 @@ async function runTradeCycleUnsafe(generation) {
     }
     state.running = false;
     updateUI();
-    // A licence stop in the middle of a ladder used to throw the recovery away: the next
-    // Start began again at step 0. Save it, as the payout halt does. Stop first, save after.
-    // No telemetry on the network branch: that upload would fail too, and its retry messages
-    // would replace this status.
-    const ladderSaved = license._networkError
-      ? await preservePausedLadder('license_network', { telemetry: false })
-      : await preservePausedLadder('license_limit');
-    if (ladderSaved && !state.running && state.cycleGeneration === generation) {
+    // Stop first, save after: see saveLadderAfterStop.
+    if (await saveLadderAfterStop(license._networkError ? 'license_network' : 'license_limit', generation)) {
       const minutes = Math.round(PAUSED_LADDER_MAX_AGE_MS / 60000);
       updateStatus('error', license._networkError
-        ? 'Network error — check connection. Ladder saved — press Start to resume.'
+        ? `Network error — check connection. Ladder saved for ${minutes} minutes — press Start to resume.`
         : `${license.reason || 'Limit reached'} — ladder saved for ${minutes} minutes`);
     }
     return;
@@ -998,7 +1004,7 @@ async function runTradeCycleUnsafe(generation) {
     state.stopRequested = true;
     updateUI();
     showLimitReachedMessage({ reason: aiAllowanceBlock.reason });
-    if (await preservePausedLadder('ai_allowance') && !state.running && state.cycleGeneration === generation) {
+    if (await saveLadderAfterStop('ai_allowance', generation)) {
       const minutes = Math.round(PAUSED_LADDER_MAX_AGE_MS / 60000);
       updateStatus('error', `${aiAllowanceBlock.reason} — ladder saved for ${minutes} minutes`);
     }

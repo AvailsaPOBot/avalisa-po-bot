@@ -155,3 +155,24 @@ test('6. The cycle publishes the due time and clearTradeLock resets it', () => {
   const clear = section('function clearTradeLock()', '\n}\n');
   assert.match(clear, /state\.tradeResultDueAt = 0;/);
 });
+
+test('7. A watchdog that fires after the cycle generation moved on does nothing and frees the slot', async () => {
+  const h = harness();
+  tradeOpen(h, 63000);
+  h.ctx.stopBot();
+  const first = h.live()[0];
+  assert.ok(first);
+  // Something else ended that cycle (quarantine does this) but the timer still fires.
+  h.state.cycleGeneration++;
+  h.clock.now = h.state.tradeResultDueAt + GRACE + 1;
+  await h.fire(first);
+  assert.equal(h.state.reconciliationRequired, false, 'a stale watchdog must not quarantine');
+  assert.deepEqual(h.phases, []);
+  assert.equal(h.state.stopWatchdog, null, 'the fired timer must not block a later watchdog');
+
+  // A later Stop during a trade can arm a fresh watchdog.
+  h.ctx.stopBot();
+  const armed = h.live().filter(t => t !== first);
+  assert.equal(armed.length, 1);
+  assert.equal(h.state.stopWatchdog, armed[0].id);
+});
