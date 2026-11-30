@@ -670,7 +670,9 @@ test('18. the expiry cannot be read at the click: zero orders and the bot stops 
 
 // Test 19 uses $2, so the runtime sends the order as a socket frame (the direct-socket path) built
 // from a captured order frame, before any of placeDemoTrade's taps. Orders are counted as frames.
-async function directSocketRun({ changeExpiry }) {
+// `unreadable` (test 22): at the first key tap PO's expiry block goes away and the saved duration
+// is unparsable, as in test 18.
+async function directSocketRun({ changeExpiry, unreadable = false }) {
   const sent = [];
   const ctx = load(KEYPAD_PAGE, {
     beforeEval(win) {
@@ -688,6 +690,14 @@ async function directSocketRun({ changeExpiry }) {
     const expiry = win.document.querySelector('.block--expiration-inputs .value__val');
     win.document.querySelectorAll('.virtual-keyboard__input').forEach(key => key.addEventListener('click', () => {
       if (!rewritten) { rewritten = true; expiry.textContent = '00:01:00'; }
+    }));
+  }
+  if (unreadable) {
+    win.document.querySelectorAll('.virtual-keyboard__input').forEach(key => key.addEventListener('click', () => {
+      if (rewritten) return;
+      rewritten = true;
+      win.document.querySelector('.block--expiration-inputs').remove();
+      ctx.state.duration = '-';
     }));
   }
   proof.setSettings({ settings: { timeframe: 'S30', startAmount: 2 } });
@@ -719,5 +729,102 @@ test('19. direct-socket order ($2): an expiry change while the amount is typed s
     assert.equal(order.amount, 2);
     assert.equal(ctx.orders.length, 0, `button orders: ${ctx.orders.length}`);
     assert.equal(ctx.state.botRunning, true);
+  } finally { close(run.ctx); }
+});
+
+// Tests 20-22 (review of e3b5451): each covers one guard on its own.
+
+const COULD_NOT_READ_30 = 'bot stopped: Pocket Option expiry could not be read before the order (expected 00:00:30)';
+
+// A "Good job" promo popover over a plain-input page (setAmountValue taps nothing there), with
+// PO's picker open. Its close button sits top right (its own rect passes closePOPopovers'
+// position test); tapping it taps Apply and hides the popover. `pending1m`: the user tapped 1m.
+async function popoverRun({ pending1m }) {
+  const page = `<div>QT Demo USD 100.00</div>${EXPIRY}<input type="number" value="1">${BUTTONS}`
+    + '<div class="po-popup">Good job <button class="popup-close">x</button></div>'
+    + applyPickerHtml(['30s', '1m', '5m'], { open: true });
+  const ctx = load(page);
+  const { proof, win } = ctx;
+  await wait(20);
+  const picker = wireApplyPicker(win, 300);
+  const clicks = recordClicks(ctx, picker);
+  const closeBtn = win.document.querySelector('.popup-close');
+  closeBtn.getBoundingClientRect = () => ({ x: 900, y: 0, top: 0, left: 900, right: 930, bottom: 30, width: 30, height: 30 });
+  const run = { ctx, picker, clicks, closeTaps: 0 };
+  closeBtn.addEventListener('click', () => {
+    run.closeTaps += 1;
+    win.document.querySelector('.dops__apply').click();
+    win.document.querySelector('.po-popup').setAttribute('hidden', '');
+  });
+  proof.setSettings({ settings: { timeframe: 'S30' } });
+  if (pending1m) win.document.querySelectorAll('.dops__timeframes-item')[1].click();
+  await proof.startBot();
+  await wait(200);
+  return run;
+}
+
+test('20. closing a promo popover commits a pending 1m just before the click: zero orders and the bot stops saying why; a close that changes nothing: one order', async () => {
+  // (a) The close tap commits the 1m the user left pending.
+  let run = await popoverRun({ pending1m: true });
+  try {
+    const { ctx, picker, clicks, closeTaps } = run;
+    assert.ok(closeTaps >= 1, 'the popover close button was tapped');
+    assert.ok(picker.log.includes('Apply clicked -> 00:01:00'), picker.log.join(' | '));
+    assertNoOrderOnWrongExpiry(clicks);
+    assert.equal(ctx.orders.length, 0, `orders placed: ${ctx.orders.length}`);
+    assert.equal(ctx.state.botRunning, false);
+    assert.equal(ctx.state.lastTradeStatus, CHANGED_60_FOR_30);
+  } finally { close(run.ctx); }
+
+  // (b) Control: the same popover, nothing pending, so its close tap changes nothing.
+  run = await popoverRun({ pending1m: false });
+  try {
+    const { ctx, picker, closeTaps } = run;
+    assert.ok(closeTaps >= 1, 'the popover close button was tapped');
+    assert.equal(picker.value.textContent, '00:00:30');
+    assert.equal(ctx.orders.length, 1, `orders placed: ${ctx.orders.length}`);
+    assert.equal(ctx.state.botRunning, true);
+    assert.equal(ctx.state.confirmedExpirySeconds, 30);
+  } finally { close(run.ctx); }
+});
+
+test('21. the expiry becomes unreadable only at the last look (the blind OK tap): zero orders and the bot stops saying it could not read it', async () => {
+  const ctx = load(`${KEYPAD_PAGE}<button class="notice-ok">OK</button>`);
+  try {
+    const { proof, orders, win, state } = ctx;
+    await wait(20);
+    wireKeypad(win, 300);
+    let okTaps = 0;
+    let readAtCheck = null;
+    // runBotTrade's check runs before placeDemoTrade: the expiry is still readable there.
+    win.document.querySelector('.notice-ok').addEventListener('click', () => {
+      okTaps += 1;
+      if (okTaps > 1) return;
+      readAtCheck = win.document.querySelector('.block--expiration-inputs .value__val')?.textContent;
+      win.document.querySelector('.block--expiration-inputs').remove();
+      state.duration = '-';
+    });
+    proof.setSettings({ settings: { timeframe: 'S30' } });
+    await proof.startBot();
+    await wait(100);
+    assert.ok(okTaps >= 1, 'the blind tap hit the OK button');
+    assert.equal(readAtCheck, '00:00:30', 'the expiry was readable until the blind tap');
+    assert.equal(state.lastExpiryStatus, '30s: already set');
+    assert.equal(orders.length, 0, `orders placed: ${orders.length}`);
+    assert.equal(state.botRunning, false);
+    assert.equal(state.lastTradeStatus, COULD_NOT_READ_30);
+  } finally { close(ctx); }
+});
+
+test('22. direct-socket order ($2): the expiry becomes unreadable while the amount is typed: no frame, the bot stops saying it could not read it', async () => {
+  const run = await directSocketRun({ changeExpiry: false, unreadable: true });
+  try {
+    const { ctx, frames, pad, rewritten } = run;
+    assert.ok(rewritten, 'the expiry was removed while the keypad was open');
+    assert.ok(pad.taps >= 1, 'the amount step ran');
+    assert.equal(frames.length, 0, `order frames sent: ${frames.join(' ')}`);
+    assert.equal(ctx.orders.length, 0, `button orders: ${ctx.orders.length}`);
+    assert.equal(ctx.state.botRunning, false);
+    assert.equal(ctx.state.lastTradeStatus, COULD_NOT_READ_30);
   } finally { close(run.ctx); }
 });
