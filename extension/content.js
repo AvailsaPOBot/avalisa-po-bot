@@ -306,12 +306,29 @@ async function consumePausedLadder(settings) {
 // next Start began again at step 0. This saves it, as the payout halt does. It is called only
 // after the bot has been stopped and can never change that stop: no telemetry (a failed
 // upload's retry messages would replace the stop status, and at step 0 nothing may change at
-// all), and a storage failure only means there is no "ladder saved" note. Returns true when a
-// ladder was saved and no Start or Stop happened in the meantime.
+// all), and a storage failure only means there is no "ladder saved" note. The save is read
+// back to confirm it. Only after a confirmed save, while no Start or Stop happened in the
+// meantime, is the session record removed. Returns true when a ladder was saved and confirmed
+// and no Start or Stop happened in the meantime.
 async function saveLadderAfterStop(reason, generation) {
+  const stillStopped = () => !state.running && state.cycleGeneration === generation;
   let saved = false;
-  try { saved = await preservePausedLadder(reason, { telemetry: false }); } catch (_) {}
-  return saved && !state.running && state.cycleGeneration === generation;
+  try {
+    if (await preservePausedLadder(reason, { telemetry: false })) {
+      // preservePausedLadder answers true even when the write failed, so read the ladder back.
+      const stored = await loadPausedLadder();
+      saved = !!stored && stored.reason === reason &&
+        Number(stored.currentAmount) === Number(state.currentAmount) &&
+        Number(stored.martingaleStep) === Number(state.martingaleStep);
+    }
+  } catch (_) { saved = false; }
+  // The saved ladder now carries the recovery, so the session record goes, as at the other
+  // stops that keep the ladder. Left in place, a reload resumed the ladder from the session
+  // record without using up the saved copy, and a later Start could reopen an outdated rung.
+  if (saved && stillStopped()) {
+    try { await clearRuntimeSession(); } catch (_) {}
+  }
+  return saved && stillStopped();
 }
 
 function clearRuntimeSession() {

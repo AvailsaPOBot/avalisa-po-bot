@@ -3,7 +3,8 @@
 // Runs the real runTradeCycleUnsafe / preservePausedLadder / consumePausedLadder code in a vm
 // with a fake chrome.storage.local. The save must never change the stop itself: no telemetry
 // upload (its retry messages could replace the stop status), nothing at all at step 0, and a
-// storage failure only means there is no "ladder saved" note.
+// storage failure only means there is no "ladder saved" note. After a confirmed save the
+// session record is removed (tests 9 to 14), so a reload cannot resume from it.
 // AVALISA_LICENSE_LADDER_SOURCE can point at another content.js (used to prove the tests
 // fail on the code before the fix).
 const test = require('node:test');
@@ -21,10 +22,12 @@ function section(a, b) {
 }
 
 const KEY = 'avalisaPausedLadder';
+const SESSION = 'avalisaRuntimeSession';
 const tick = () => new Promise(r => setImmediate(r));
 
 function harness({ step = 0, amount = 1, license, allowanceBlock = null, storageMode = 'sync' } = {}) {
-  const store = {};
+  // The session record persistRuntimeSession('resolved') left behind during the run.
+  const store = { [SESSION]: { phase: 'resolved', running: true, stopRequested: false } };
   const pendingSets = [];
   const calls = []; // ordered log of status / ui / storage events
   const statuses = [];
@@ -41,6 +44,7 @@ function harness({ step = 0, amount = 1, license, allowanceBlock = null, storage
       if (storageMode === 'throw') throw new Error('Extension context invalidated.');
       if (storageMode === 'never') { pendingSets.push({ obj, cb: null }); return; }
       if (storageMode === 'hold') { pendingSets.push({ obj, cb: () => { Object.assign(store, obj); cb(); } }); return; }
+      if (storageMode === 'drop') { setImmediate(cb); return; } // reports success, stores nothing
       Object.assign(store, obj); setImmediate(cb);
     },
     get(keys, cb) { const out = {}; for (const k of keys) if (k in store) out[k] = store[k]; setImmediate(() => cb(out)); },
@@ -55,7 +59,7 @@ function harness({ step = 0, amount = 1, license, allowanceBlock = null, storage
     updateUI() { calls.push('updateUI'); },
     checkLicense: async () => license,
     getAiAllowanceBlock: () => allowanceBlock,
-    clearRuntimeSession: async () => {},
+    clearRuntimeSession: async () => { calls.push('clearRuntimeSession'); delete store[SESSION]; },
     sleep: async () => {},
     runTradeCycle: async () => {},
     checkPayoutBeforeTrade: async () => { throw new Error('cycle continued past a stop'); },
@@ -189,5 +193,224 @@ test('8. A storage write that throws leaves the stop exactly as it was before th
     assert.deepEqual(h.statuses, plain[name], `${name}: statuses are the plain stop, no saved note`);
     assert.equal(h.store[KEY], undefined);
     assert.deepEqual(h.telemetry, []);
+  }
+});
+
+// The saved ladder carries the recovery once the bot has stopped, so the session record must
+// go (as at the other stops that keep the ladder). Left in place, a reload resumed the ladder
+// from the session record without using up the saved copy, and a later Start could reopen an
+// outdated rung.
+const REASONS = [
+  ['limit', LIMIT, null, 'license_limit'],
+  ['network', NETWORK, null, 'license_network'],
+  ['allowance', { allowed: true, plan: 'basic' }, ALLOWANCE, 'ai_allowance'],
+];
+const PLAIN = {
+  limit: [['error', 'Trade limit reached (basic plan)'], ['error', 'Daily trade limit reached']],
+  network: [['error', 'Network error — check connection']],
+  allowance: [['error', ALLOWANCE.message], ['error', ALLOWANCE.reason]],
+};
+
+test('9. Mid-ladder stop writes the ladder first, then removes the session record once, and still says so', async () => {
+  for (const [name, license, allowanceBlock, reason] of REASONS) {
+    const h = harness({ step: 2, amount: 4, license, allowanceBlock });
+    await h.ctx.runTradeCycleUnsafe(3);
+    assert.equal(h.store[KEY]?.reason, reason, `${name}: ladder written`);
+    assert.equal(h.store[SESSION], undefined, `${name}: session record removed`);
+    const clears = h.calls.filter(c => c === 'clearRuntimeSession').length;
+    assert.equal(clears, 1, `${name}: session record removed once`);
+    const setAt = h.calls.indexOf('storage.set');
+    const clearAt = h.calls.indexOf('clearRuntimeSession');
+    assert.ok(setAt >= 0 && setAt < clearAt, `${name}: ladder written before the session record goes`);
+    assert.ok(h.calls.lastIndexOf('status') > clearAt, `${name}: note shown after the removal`);
+    assert.match(h.statuses.at(-1)[1], /[Ll]adder saved for 30 minutes/, `${name}: saved note shown`);
+    assert.deepEqual(h.statuses.slice(0, -1), PLAIN[name], `${name}: stop statuses unchanged before the note`);
+    assert.deepEqual(h.telemetry, []);
+  }
+});
+
+test('10. At step 0 nothing is written or removed and the statuses are exactly the plain stop', async () => {
+  for (const [name, license, allowanceBlock] of REASONS) {
+    const h = harness({ step: 0, amount: 1, license, allowanceBlock });
+    const sessionBefore = h.store[SESSION];
+    await h.ctx.runTradeCycleUnsafe(3);
+    assert.equal(h.state.running, false, `${name}: bot is stopped`);
+    assert.ok(!h.calls.includes('storage.set'), `${name}: no write at step 0`);
+    assert.ok(!h.calls.includes('clearRuntimeSession'), `${name}: nothing removed at step 0`);
+    assert.equal(h.store[SESSION], sessionBefore, `${name}: session record untouched`);
+    assert.equal(h.store[KEY], undefined);
+    assert.deepEqual(h.statuses, PLAIN[name], `${name}: statuses exactly the plain stop`);
+    assert.deepEqual(h.telemetry, []);
+  }
+});
+
+test('11. A write that reports success but stored nothing gives no note and keeps the session record', async () => {
+  for (const stale of [null, { reason: 'payout_halt', currentAmount: 2, martingaleStep: 1, savedAt: 1 }]) {
+    for (const [name, license, allowanceBlock] of REASONS) {
+      const h = harness({ step: 2, amount: 4, license, allowanceBlock, storageMode: 'drop' });
+      if (stale) h.store[KEY] = { ...stale };
+      const sessionBefore = h.store[SESSION];
+      await h.ctx.runTradeCycleUnsafe(3);
+      assert.ok(h.calls.includes('storage.set'), `${name}: a save was attempted`);
+      assert.equal(h.state.running, false, `${name}: bot is stopped`);
+      assert.deepEqual(h.statuses, PLAIN[name], `${name}: statuses are the plain stop, no saved note`);
+      assert.ok(!h.calls.includes('clearRuntimeSession'), `${name}: session record not removed`);
+      assert.equal(h.store[SESSION], sessionBefore, `${name}: session record kept`);
+    }
+  }
+});
+
+test('12. A Start or Stop during the pending save keeps the (new run\'s) session record and gives no note', async () => {
+  for (const [name, license, allowanceBlock] of REASONS) {
+    for (const restart of ['generation', 'running']) {
+      const h = harness({ step: 2, amount: 4, license, allowanceBlock, storageMode: 'hold' });
+      const run = h.ctx.runTradeCycleUnsafe(3);
+      await tick();
+      assert.equal(h.pendingSets.length, 1, 'save must be pending');
+      const before = h.statuses.length;
+      if (restart === 'generation') h.state.cycleGeneration++;
+      else h.state.running = true;
+      const newRun = { phase: 'started', running: true, owner: 'new run' };
+      h.store[SESSION] = newRun;
+      h.pendingSets[0].cb();
+      await run;
+      assert.ok(!h.calls.includes('clearRuntimeSession'), `${name}/${restart}: session record not removed`);
+      assert.equal(h.store[SESSION], newRun, `${name}/${restart}: the new run's session record is kept`);
+      assert.equal(h.statuses.length, before, `${name}/${restart}: no status after the restart`);
+    }
+  }
+});
+
+// End to end with the real persistRuntimeSession / restoreRuntimeSession / clearRuntimeSession /
+// consumePausedLadder / startBot / applyMartingaleLogic, one fake storage shared by the "pages"
+// (a reload is a fresh state on the same storage) and a fake clock. Modelled on the reviewer's
+// stale-ladder repro.
+function world(mode) {
+  const store = {};
+  const clock = { now: 10_000_000 };
+  const w = { store, clock, licence: { allowed: true, plan: 'basic' }, allowanceOn: false, cyclesStarted: [] };
+  const chrome = { runtime: { getManifest: () => ({ version: 'x' }), lastError: null }, storage: { local: {
+    set(o, cb) { Object.assign(store, JSON.parse(JSON.stringify(o))); setImmediate(cb); },
+    get(keys, cb) {
+      const out = {};
+      for (const k of keys) if (k in store) out[k] = JSON.parse(JSON.stringify(store[k]));
+      setImmediate(() => cb(out));
+    },
+    remove(keys, cb) { for (const k of keys) delete store[k]; setImmediate(cb); },
+  } } };
+  const settings = { startAmount: 1, martingaleMultiplier: 2, martingaleSteps: 'infinite', strategy: 'martingale', delaySeconds: 6 };
+  w.settings = settings;
+  w.page = () => {
+    const state = {
+      running: false, stopRequested: false, stopAfterTrade: false, cycleGeneration: 0, tradeLock: false,
+      isTradeOpen: false, martingaleStep: 0, currentAmount: 1, tradesCount: 0, lastDirection: null,
+      usedDealIds: new Set(), reconciliationRequired: false, settings: { ...settings },
+    };
+    const ctx = vm.createContext({
+      state, console: { log() {}, warn() {}, error() {} }, Math, Number, String, parseFloat, parseInt, Promise,
+      Set, Infinity, Object, Array, JSON, setImmediate,
+      Date: { now: () => clock.now }, chrome,
+      PAUSED_LADDER_KEY: KEY, PAUSED_LADDER_MAX_AGE_MS: 30 * 60 * 1000,
+      RUNTIME_SESSION_KEY: SESSION, RUNTIME_SESSION_MAX_AGE_MS: 10 * 60 * 1000,
+      getDefaultSettings: () => ({ ...settings }),
+      document: { getElementById: () => null },
+      window: { confirm: () => true },
+      updateStatus() {}, updateUI() {}, updateTradeCounter() {}, updateBottomStatus() {},
+      setTimeout() { return 0; }, clearTimeout() {},
+      checkLicense: async () => w.licence,
+      getAiAllowanceBlock: () => (mode === 'allowance' && w.allowanceOn ? ALLOWANCE : null),
+      checkPayoutBeforeTrade: async () => ({ proceed: false }),
+      saveCurrentSettings: async () => {}, diagnosePOInterface() {}, assessPOLayoutHealth: () => ({ ok: true }),
+      warmupCandleHistory: async () => {},
+      runTradeCycle(gen) {
+        w.cyclesStarted.push({ gen, amount: state.currentAmount, step: state.martingaleStep });
+        return Promise.resolve();
+      },
+      sleep: async () => {},
+    });
+    vm.runInContext(
+      section('function persistRuntimeSession', '// Merge-seed the buffer') +
+      section('function stopAvalisaForDecision', '// v2.4.8: an unexpected error') +
+      section('function isCycleActive', '// v2.4.8: a single balance') +
+      section('async function runTradeCycleUnsafe', '// v2.3.1: stronger guard') +
+      section('function applyMartingaleLogic', '// ─── UI Overlay') +
+      section('async function startBot()', 'async function saveCurrentSettings') +
+      section('function showLimitReachedMessage', 'function hideLimitReachedMessage'),
+      ctx);
+    return { ctx, state };
+  };
+  return w;
+}
+const flush = async () => { for (let i = 0; i < 20; i++) await tick(); };
+
+// Page 1 runs mid-ladder at step 2 / $4 with the last result persisted, then the next cycle
+// hits a licence limit, a licence network error or the allowance stop.
+async function stopMidLadder(mode) {
+  const w = world(mode);
+  const p = w.page();
+  Object.assign(p.state, { running: true, cycleGeneration: 5, martingaleStep: 2, currentAmount: 4, tradesCount: 3 });
+  await p.ctx.persistRuntimeSession('resolved');
+  if (mode === 'limit') w.licence = { allowed: false, plan: 'basic', reason: 'Daily trade limit reached' };
+  if (mode === 'network') w.licence = { allowed: false, _networkError: true };
+  if (mode === 'allowance') w.allowanceOn = true;
+  await p.ctx.runTradeCycleUnsafe(5);
+  await flush();
+  assert.equal(p.state.running, false, `${mode}: stopped`);
+  // The user reloads the tab one minute later, the cause has cleared.
+  w.clock.now += 60_000;
+  w.licence = { allowed: true, plan: 'basic' };
+  w.allowanceOn = false;
+  return w;
+}
+
+test('13. After a mid-ladder stop a reload does not resume the bot, and the saved rung is still there', async () => {
+  for (const mode of ['limit', 'network', 'allowance']) {
+    const w = await stopMidLadder(mode);
+    const p = w.page();
+    assert.equal(await p.ctx.restoreRuntimeSession(), false, `${mode}: reload does not resume`);
+    assert.equal(p.state.running, false, `${mode}: bot stays stopped after the reload`);
+    const resumed = await p.ctx.consumePausedLadder({ ...w.settings });
+    assert.ok(resumed, `${mode}: the saved ladder is still there`);
+    assert.equal(Number(resumed.currentAmount), 4, `${mode}: saved amount`);
+    assert.equal(Number(resumed.martingaleStep), 2, `${mode}: saved step`);
+  }
+});
+
+test('14. The reviewer\'s stale path no longer ends on an outdated rung', async () => {
+  for (const mode of ['limit', 'network', 'allowance']) {
+    for (const ending of ['pair', 'close']) {
+      const w = await stopMidLadder(mode);
+      let p = w.page();
+      // The rung of the last trade the bot really resolved (none since the stop, unless it resumed).
+      let truth = { amount: 4, step: 2 };
+      const resumed = await p.ctx.restoreRuntimeSession();
+      if (resumed) {
+        // The resumed cycle trades and loses.
+        w.clock.now += 70_000;
+        p.ctx.applyMartingaleLogic('loss');
+        await p.ctx.persistRuntimeSession('resolved');
+        await flush();
+        truth = { amount: p.state.currentAmount, step: p.state.martingaleStep };
+      }
+      if (ending === 'pair') {
+        // A stop that neither saves nor clears.
+        w.clock.now += 10_000;
+        if (p.state.running) p.ctx.stopAvalisaForDecision('Pair changed after signal — restart to rescan');
+        w.clock.now += 5 * 60_000;
+      } else {
+        // Tab closed, Pocket Option opened again 11 minutes later.
+        w.clock.now += 11 * 60_000;
+        p = w.page();
+        await p.ctx.restoreRuntimeSession();
+      }
+      w.cyclesStarted = [];
+      await p.ctx.startBot();
+      await flush();
+      const start = w.cyclesStarted[0];
+      assert.ok(start, `${mode}/${ending}: Start runs a cycle`);
+      assert.deepEqual({ amount: start.amount, step: start.step }, truth,
+        `${mode}/${ending}: Start trades the true rung, not an outdated one`);
+      assert.equal(resumed, false, `${mode}/${ending}: the reload did not resume`);
+    }
   }
 });
