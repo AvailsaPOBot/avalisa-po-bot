@@ -96,3 +96,40 @@ test('the panel folds when the bot starts and unfolds when it stops', async () =
     win.close();
   }
 });
+
+// Accessibility (2026-11-30): status changes are announced to screen readers, the 1 s refresh
+// does not rewrite (and so re-announce) an unchanged status, and the fold button reports its state.
+test('the status is a polite live region and the fold button reports open or closed', async () => {
+  const dom = new JSDOM('<!doctype html><html><head></head><body><div>QT Demo USD 100.00</div></body></html>', {
+    url: 'https://m.po.trade/en/cabinet/demo-quick-high-low/',
+    runScripts: 'outside-only',
+  });
+  const win = dom.window;
+  win.TextDecoder = TextDecoder;
+  win.AbortController = AbortController;
+  win.fetch = async () => { throw new Error('offline in test'); };
+  try {
+    win.eval(`${runtime}\n//# sourceURL=ProofRuntime.js`);
+    await new Promise(r => setTimeout(r, 50));
+    win.AvalisaProof.scan = () => {};
+    win.eval(`${panel}\n//# sourceURL=panel.js`);
+    await new Promise(r => setTimeout(r, 50));
+    const shadow = win.document.getElementById('avalisa-webapp-bot').shadowRoot;
+    const status = shadow.querySelector('.status');
+    assert.equal(status.getAttribute('role'), 'status');
+    assert.equal(status.getAttribute('aria-live'), 'polite');
+    win.AvalisaWebappPanel.render();
+    const node = status.firstChild;
+    win.AvalisaWebappPanel.render();
+    assert.equal(status.firstChild, node, 'unchanged status text is not rewritten');
+
+    const toggle = shadow.querySelector('.toggle');
+    const before = toggle.getAttribute('aria-expanded');
+    assert.match(before, /^(true|false)$/);
+    toggle.click();
+    assert.equal(toggle.getAttribute('aria-expanded'), before === 'true' ? 'false' : 'true');
+    assert.equal(shadow.querySelector('.dock').classList.contains('closed'), before === 'true');
+  } finally {
+    win.close();
+  }
+});

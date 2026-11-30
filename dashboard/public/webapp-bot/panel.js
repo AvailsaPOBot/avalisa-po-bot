@@ -179,7 +179,7 @@
     '  <div class="head">',
     '    <img class="logo" alt="Avalisa">',
     '    <div class="title"><strong>Avalisa PO Bot</strong><span class="ver"></span><span class="live" title="Bot status"></span><a class="site" target="_blank" rel="noopener"></a></div>',
-    '    <button class="chev toggle" aria-label="Show or hide the Avalisa panel"></button>',
+    '    <button type="button" class="chev toggle" aria-label="Show or hide the Avalisa panel" aria-expanded="true"></button>',
     '  </div>',
     '  <div class="wrap"><div class="body">',
     // No password box on this page: iOS offers the saved Pocket Option password for any
@@ -208,7 +208,9 @@
     '    </div>',
     '    <div class="av-controls"><button class="av-btn av-btn-green start">▶ Start</button><button class="av-btn av-btn-red stop">■ Stop</button></div>',
     '    <div class="chip result"></div>',
-    '    <div class="av-status status"></div>',
+        // Announced by screen readers (polite); render() only rewrites it when the text changes,
+    // so the 1 s refresh does not repeat the same status.
+    '    <div class="av-status status" role="status" aria-live="polite"></div>',
     '    <div class="limit-card" hidden>',
     '      <h4>Your 10 free demo trades are used</h4>',
     '      <p>You used all 10 free Demo Martingale trades.</p>',
@@ -266,12 +268,14 @@
   function setOpen(next) {
     open = next; save(OPEN_KEY, open);
     dock.classList.toggle('closed', !open);
+    $('.toggle').setAttribute('aria-expanded', String(open));
   }
   $('.toggle').addEventListener('click', function () { setOpen(!open); });
   // Not saved: an automatic fold must not change how the panel opens next time.
   function foldFor(running) {
     open = !running;
     dock.classList.toggle('closed', running);
+    $('.toggle').setAttribute('aria-expanded', String(!running));
   }
 
   function applyStrategyRows() {
@@ -398,7 +402,8 @@
     else if (isNetworkError(s.lastBotError)) message = 'The Avalisa server did not answer, so the bot stopped. Press Start to try again.';
     else message = s.lastBotError || (blockers.length ? plainBlocker(blockers[0])
       : (!s.lastTradeStatus || /^settings updated|^setting:/i.test(s.lastTradeStatus) ? 'Ready — press Start' : s.lastTradeStatus));
-    status.textContent = 'Status: ' + message;
+    var statusText = 'Status: ' + message;
+    if (status.textContent !== statusText) status.textContent = statusText;
     var problem = !s.botRunning && !checking && (offline || s.lastBotError || s.pageState === 'login');
     status.className = 'av-status status' + (s.botRunning ? ' running' : problem ? ' error' : '');
     // Demo trade cap: the license check says no trades remain on the free plan.
