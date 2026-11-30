@@ -8,6 +8,7 @@ import { AVALISA_CHARACTER_IMAGE } from '../lib/brandAssets';
 import { clearNext, safeNext, stashNext, withNext } from '../lib/authNext';
 import '../styles/luxury.css';
 import { usePageMeta } from '../hooks/usePageMeta';
+import { useSlowHint, WAKING_SERVER_HINT } from '../hooks/useSlowHint';
 
 export default function Login() {
   usePageMeta({ title: 'Welcome back | Avalisa PO Bot' });
@@ -16,6 +17,7 @@ export default function Login() {
   const [searchParams] = useSearchParams();
   const [form, setForm] = useState({ email: '', password: '', remember: true });
   const [loading, setLoading] = useState(false);
+  const slowServer = useSlowHint(loading);
 
   useEffect(() => {
     const authError = searchParams.get('authError');
@@ -65,6 +67,7 @@ export default function Login() {
           </div>
 
           <button type="submit" disabled={loading}>{loading ? 'Signing in...' : 'Sign In'}</button>
+          {slowServer && <p role="status">{WAKING_SERVER_HINT}</p>}
           <div className="lux-auth-social-row">
             <button type="button" className="lux-auth-social" onClick={() => startSocialAuth('google')}>
               <span className="lux-auth-provider-icon is-google">G</span>

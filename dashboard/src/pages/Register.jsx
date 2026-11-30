@@ -11,6 +11,7 @@ import '../styles/luxury.css';
 import '../styles/landing-v3.css';
 import '../styles/pages-v3.css';
 import { usePageMeta } from '../hooks/usePageMeta';
+import { useSlowHint, WAKING_SERVER_HINT } from '../hooks/useSlowHint';
 
 export default function Register() {
   usePageMeta({ title: 'Start with a free Demo | Avalisa PO Bot' });
@@ -19,6 +20,7 @@ export default function Register() {
   const [searchParams] = useSearchParams();
   const [form, setForm] = useState({ email: '', password: '', confirm: '' });
   const [loading, setLoading] = useState(false);
+  const slowServer = useSlowHint(loading);
   const [showPassword, setShowPassword] = useState(false);
   const affiliateIntent = searchParams.get('intent') === 'affiliate';
   const phone = usePhoneLike();
@@ -74,6 +76,7 @@ export default function Register() {
           <label className="v3p-field"><span className="v3p-field__label"><ShieldCheck size={14} aria-hidden="true" /> Confirm password</span><input type="password" required autoComplete="new-password" placeholder="Repeat password" value={form.confirm} onChange={(e) => setForm((f) => ({ ...f, confirm: e.target.value }))} /></label>
 
           <button type="submit" className="v3-btn v3p-btn-block" disabled={loading}>{loading ? 'Creating account...' : 'Create Avalisa Account'}</button>
+          {slowServer && <p role="status">{WAKING_SERVER_HINT}</p>}
           <div className="v3p-reg__or" aria-hidden="true"><span>or</span></div>
           <div className="v3p-reg__social">
             <button type="button" className="v3p-btn-line" onClick={() => startSocialAuth('google')}>
