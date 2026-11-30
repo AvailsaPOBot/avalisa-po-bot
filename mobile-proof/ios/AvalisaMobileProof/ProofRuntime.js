@@ -1777,6 +1777,19 @@
     return Math.max(1, Number(state.settings.maxProofAmount) || 64);
   }
 
+  // Null while Pocket Option shows the expiry the bot confirmed for this trade, otherwise the
+  // reason to stop for. The bot reads the result by the confirmed expiry, so an order on any
+  // other expiry is read at the wrong moment: an open trade then looks like a loss and the
+  // ladder doubles.
+  function expiryChangedReason() {
+    const shown = currentExpirySeconds();
+    if (shown === state.confirmedExpirySeconds) return null;
+    const expected = formatDurationClock(state.confirmedExpirySeconds || 0);
+    return shown == null
+      ? `stopped: Pocket Option expiry could not be read before the order (expected ${expected})`
+      : `stopped: Pocket Option expiry changed before the order (${formatDurationClock(shown)} instead of ${expected})`;
+  }
+
   function placeDemoTrade(direction, amount, options = {}) {
     scan();
     if ((state.botInTrade || state.tradeLock) && !options.botInternal) {
@@ -1843,10 +1856,19 @@
       post();
       return false;
     }
+    closePOPopovers();
+    // Last look, for the bot's own orders. setAmountValue above taps Pocket Option controls
+    // (the amount display, then the first button whose label looks like OK or Apply) and
+    // closePOPopovers taps a close button: any of those can commit an expiry that was still
+    // pending in PO's picker. From here to the click nothing touches Pocket Option's page.
+    if (options.botInternal && expiryChangedReason()) {
+      state.lastTradeStatus = 'blocked: Pocket Option expiry changed before the click';
+      post();
+      return false;
+    }
     state.lastTradeStatus = `${accountModeLabel()} ${String(direction).toUpperCase()} click sent for $${safeAmount.toFixed(2)}`;
     state.lastPlacedAmount = executedAmount;
     post();
-    closePOPopovers();
     button.click();
     window.setTimeout(scan, 1500);
     window.setTimeout(scan, 5000);
@@ -2152,18 +2174,16 @@
     if (generation !== botGeneration) return;
     // The amount step takes time and PO's expiry can change during it: a cycle cancelled by
     // Stop may still be closing PO's expiry picker, and the user can touch the picker too.
-    // An order on any expiry but the confirmed one is read at the wrong moment, which makes
-    // an open trade look like a loss and doubles the ladder. Check again here: nothing can
-    // run between this check and the click.
-    const expiryAtClick = currentExpirySeconds();
-    if (expiryAtClick !== state.confirmedExpirySeconds) {
-      stopBot(`stopped: Pocket Option expiry changed before the order (${formatDurationClock(expiryAtClick || 0)} instead of ${formatDurationClock(state.confirmedExpirySeconds || 0)})`);
+    // Stop here with the reason; placeDemoTrade looks once more directly before its click.
+    const expiryReason = expiryChangedReason();
+    if (expiryReason) {
+      stopBot(expiryReason);
       return;
     }
     const clicked = placeDemoTrade(direction, amount, { allowProofMartingale: true, botInternal: true });
     if (!clicked) {
       state.botInTrade = false;
-      stopBot('stopped: trade click blocked');
+      stopBot(expiryChangedReason() || 'stopped: trade click blocked');
       return;
     }
     const executedAmount = Number(state.lastPlacedAmount) || amount;

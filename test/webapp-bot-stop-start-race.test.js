@@ -46,7 +46,8 @@ async function until(check, label, timeoutMs = 4000) {
 
 // `timeScale` > 1 runs the runtime's timers and clock that many times faster (only the tests
 // that wait for a trade result use it), as the reviewer's repro does.
-function load(body, { savedBot = null, timeScale = 1 } = {}) {
+// `beforeEval(win)` runs just before the runtime is loaded (test 19 installs a fake socket).
+function load(body, { savedBot = null, timeScale = 1, beforeEval = null } = {}) {
   const dom = new JSDOM(`<!doctype html><html><head></head><body>${body}</body></html>`, {
     url: 'https://m.pocketoption.com/en/cabinet/demo-quick-high-low/',
     runScripts: 'outside-only',
@@ -103,6 +104,7 @@ function load(body, { savedBot = null, timeScale = 1 } = {}) {
     button.addEventListener('click', () => orders.push(button.textContent));
   });
 
+  if (beforeEval) beforeEval(win);
   win.eval(`${runtime}\n//# sourceURL=runtime.js`);
   const proof = win.AvalisaProof;
   proof.setSettings({ settings: { direction: 'call', payoutAction: 'off', delaySeconds: 600 } });
@@ -371,6 +373,9 @@ test('9. a cancelled cycle that sets 1m after the new cycle confirmed 30s never 
       assert.equal(click.poExpirySeconds, click.confirmedExpirySeconds,
         `order clicked on PO expiry ${click.poExpirySeconds}s while the bot confirmed ${click.confirmedExpirySeconds}s`);
     }
+    // Zero clicks must be because the bot stopped on the changed expiry, not for another reason.
+    assert.equal(state.botRunning, false);
+    assert.equal(state.lastTradeStatus, 'bot stopped: Pocket Option expiry changed before the order (00:01:00 instead of 00:00:30)');
   } finally { close(ctx); }
 });
 
@@ -518,4 +523,201 @@ test('14. a ladder-ceiling stop keeps its reason and arms no next trade: a Start
     assert.equal(state.botRunning, false);
     assert.ok(state.lastTradeStatus.startsWith('bot Martingale stopped:'), `status after the delay: ${state.lastTradeStatus}`);
   } finally { close(ctx); }
+});
+
+// F2 completion, last look (review, 30 Nov 2026): the expiry check must be the last thing before
+// the click. placeDemoTrade's amount step taps the first visible button labelled like OK or
+// Apply, which can commit an expiry still pending in PO's picker after runBotTrade's check.
+
+// PO's expiry picker in its "choose, then Apply" form: tapping an option only marks it pending;
+// the expiry changes when Apply is tapped. `open` shows the picker from the start.
+function applyPickerHtml(labels, { open = false } = {}) {
+  return `<div class="dops" ${open ? '' : 'hidden'}>${labels.map(l => `<div class="dops__timeframes-item">${l}</div>`).join('')}<button class="dops__apply">Apply</button></div>`;
+}
+
+function wireApplyPicker(win, openDelayMs) {
+  const doc = win.document;
+  const CLOCK = { '30s': '00:00:30', '1m': '00:01:00', '5m': '00:05:00' };
+  const value = doc.querySelector('.block--expiration-inputs .value__val');
+  const grid = doc.querySelector('.dops');
+  const picker = { log: [], value, pending: null };
+  value.addEventListener('click', () => {
+    if (!grid.hasAttribute('hidden')) { grid.setAttribute('hidden', ''); picker.log.push('closed'); return; }
+    picker.log.push('trigger tapped');
+    win.setTimeout(() => { grid.removeAttribute('hidden'); picker.log.push('opened'); }, openDelayMs);
+  });
+  grid.querySelectorAll('.dops__timeframes-item').forEach(option => {
+    option.addEventListener('click', () => {
+      picker.pending = option.textContent.trim();
+      picker.log.push(`option ${picker.pending} tapped (pending)`);
+    });
+  });
+  grid.querySelector('.dops__apply').addEventListener('click', () => {
+    if (picker.pending) value.textContent = CLOCK[picker.pending];
+    grid.setAttribute('hidden', '');
+    picker.log.push(`Apply clicked -> ${value.textContent}`);
+  });
+  return picker;
+}
+
+// Records PO's expiry and the bot's confirmed expiry at every CALL/PUT click.
+function recordClicks(ctx, picker) {
+  const clicks = [];
+  ctx.win.document.querySelectorAll('.btn-call, .btn-put').forEach(button => button.addEventListener('click', () => {
+    clicks.push({ poExpirySeconds: ctx.proof.debug.parseDurationToSeconds(picker.value.textContent), confirmedExpirySeconds: ctx.state.confirmedExpirySeconds });
+  }));
+  return clicks;
+}
+
+function assertNoOrderOnWrongExpiry(clicks) {
+  for (const click of clicks) {
+    assert.equal(click.poExpirySeconds, click.confirmedExpirySeconds,
+      `order clicked on PO expiry ${click.poExpirySeconds}s while the bot confirmed ${click.confirmedExpirySeconds}s`);
+  }
+}
+
+const CHANGED_60_FOR_30 = 'bot stopped: Pocket Option expiry changed before the order (00:01:00 instead of 00:00:30)';
+
+test('15. a cycle cancelled by Stop leaves 1m pending behind Apply: the next cycle never clicks on 1m and stops saying why', async () => {
+  const ctx = load(KEYPAD_PAGE + applyPickerHtml(['30s', '1m', '5m']));
+  try {
+    const { proof, win, state } = ctx;
+    await wait(20);
+    wireKeypad(win, 300);
+    const picker = wireApplyPicker(win, 300);
+    const clicks = recordClicks(ctx, picker);
+    proof.setSettings({ settings: { timeframe: 'M1' } });
+    const first = proof.startBot(); // cycle A wants 1m: opens the picker and taps 1m (pending)
+    await until(() => picker.log.some(e => e.startsWith('option')), 'cycle A tapped an option');
+    proof.stopBot('user tapped Stop');
+    proof.setSettings({ settings: { timeframe: 'S30' } });
+    const second = proof.startBot(); // cycle B: 30s already set, picker still open with 1m pending
+    await Promise.all([first, second]);
+    await wait(300);
+    // The interleaving really happened: B confirmed 30s, then the amount step's blind tap hit Apply.
+    assert.equal(state.lastExpiryStatus, '30s: already set');
+    assert.ok(picker.log.includes('option 1m tapped (pending)'), picker.log.join(' | '));
+    assert.ok(picker.log.includes('Apply clicked -> 00:01:00'), picker.log.join(' | '));
+    assertNoOrderOnWrongExpiry(clicks);
+    assert.equal(state.botRunning, false);
+    assert.equal(state.lastTradeStatus, CHANGED_60_FOR_30);
+  } finally { close(ctx); }
+});
+
+test('16. the user tapped 1m in an open picker and not Apply: the bot never clicks on 1m and stops saying why', async () => {
+  const ctx = load(KEYPAD_PAGE + applyPickerHtml(['30s', '1m', '5m'], { open: true }));
+  try {
+    const { proof, win, state } = ctx;
+    await wait(20);
+    wireKeypad(win, 300);
+    const picker = wireApplyPicker(win, 300);
+    const clicks = recordClicks(ctx, picker);
+    proof.setSettings({ settings: { timeframe: 'S30' } });
+    win.document.querySelectorAll('.dops__timeframes-item')[1].click(); // the user taps 1m
+    await proof.startBot();
+    await wait(300);
+    assert.equal(state.lastExpiryStatus, '30s: already set');
+    assert.ok(picker.log.includes('Apply clicked -> 00:01:00'), picker.log.join(' | '));
+    assertNoOrderOnWrongExpiry(clicks);
+    assert.equal(state.botRunning, false);
+    assert.equal(state.lastTradeStatus, CHANGED_60_FOR_30);
+  } finally { close(ctx); }
+});
+
+test('17. control: the amount step blindly taps an OK button that changes nothing: exactly one order, the bot keeps running', async () => {
+  const ctx = load(`${KEYPAD_PAGE}<button class="notice-ok">OK</button>`);
+  try {
+    const { proof, orders, win, state, statuses } = ctx;
+    await wait(20);
+    wireKeypad(win, 300);
+    let okTaps = 0;
+    win.document.querySelector('.notice-ok').addEventListener('click', () => { okTaps += 1; });
+    proof.setSettings({ settings: { timeframe: 'S30' } });
+    assert.equal(await proof.startBot(), true);
+    await wait(100);
+    assert.ok(okTaps >= 1, 'the blind tap hit the OK button');
+    assert.equal(orders.length, 1, `orders placed: ${orders.length}`);
+    assert.equal(state.botRunning, true);
+    assert.equal(state.confirmedExpirySeconds, 30);
+    assert.ok(statuses.some(s => /bot placed CALL for \$1; confirming open/.test(String(s))), statuses.join(' | '));
+  } finally { close(ctx); }
+});
+
+test('18. the expiry cannot be read at the click: zero orders and the bot stops saying it could not read it', async () => {
+  const ctx = load(KEYPAD_PAGE);
+  try {
+    const { proof, orders, win, state } = ctx;
+    await wait(20);
+    const pad = wireKeypad(win, 300);
+    let removed = false;
+    // While the amount is typed, PO's expiry block goes away and the saved duration is unparsable.
+    win.document.querySelectorAll('.virtual-keyboard__input').forEach(key => key.addEventListener('click', () => {
+      if (removed) return;
+      removed = true;
+      win.document.querySelector('.block--expiration-inputs').remove();
+      state.duration = '-';
+    }));
+    proof.setSettings({ settings: { timeframe: 'S30' } });
+    await proof.startBot();
+    await wait(100);
+    assert.ok(removed, 'the expiry was removed while the keypad was open');
+    assert.ok(pad.taps >= 1, 'the amount step ran');
+    assert.equal(orders.length, 0, `orders placed: ${orders.length}`);
+    assert.equal(state.botRunning, false);
+    assert.equal(state.lastTradeStatus, 'bot stopped: Pocket Option expiry could not be read before the order (expected 00:00:30)');
+  } finally { close(ctx); }
+});
+
+// Test 19 uses $2, so the runtime sends the order as a socket frame (the direct-socket path) built
+// from a captured order frame, before any of placeDemoTrade's taps. Orders are counted as frames.
+async function directSocketRun({ changeExpiry }) {
+  const sent = [];
+  const ctx = load(KEYPAD_PAGE, {
+    beforeEval(win) {
+      class FakeSocket { constructor(url) { this.url = url; this.readyState = 1; } send(data) { sent.push(data); } addEventListener() {} }
+      win.WebSocket = FakeSocket;
+    },
+  });
+  const { proof, win } = ctx;
+  const socket = new win.WebSocket('wss://po.invalid/socket');
+  socket.send('42["openOrder",{"asset":"EURUSD_otc","amount":1,"action":"call","isDemo":1,"time":30}]'); // PO's own order, captured
+  const before = sent.length;
+  const pad = wireKeypad(win, 300);
+  let rewritten = false;
+  if (changeExpiry) {
+    const expiry = win.document.querySelector('.block--expiration-inputs .value__val');
+    win.document.querySelectorAll('.virtual-keyboard__input').forEach(key => key.addEventListener('click', () => {
+      if (!rewritten) { rewritten = true; expiry.textContent = '00:01:00'; }
+    }));
+  }
+  proof.setSettings({ settings: { timeframe: 'S30', startAmount: 2 } });
+  await wait(20);
+  await proof.startBot();
+  await wait(100);
+  return { ctx, frames: sent.slice(before), pad, rewritten };
+}
+
+test('19. direct-socket order ($2): an expiry change while the amount is typed sends no frame; untouched, exactly one frame for $2', async () => {
+  // (a) The expiry changes to 1m while the amount is typed.
+  let run = await directSocketRun({ changeExpiry: true });
+  try {
+    const { ctx, frames, pad, rewritten } = run;
+    assert.ok(rewritten, 'the expiry was rewritten while the keypad was open');
+    assert.ok(pad.taps >= 1, 'the amount step ran');
+    assert.equal(frames.length, 0, `order frames sent: ${frames.join(' ')}`);
+    assert.equal(ctx.orders.length, 0, `button orders: ${ctx.orders.length}`);
+    assert.equal(ctx.state.botRunning, false);
+    assert.equal(ctx.state.lastTradeStatus, CHANGED_60_FOR_30);
+  } finally { close(run.ctx); }
+
+  // (b) Control: expiry untouched.
+  run = await directSocketRun({ changeExpiry: false });
+  try {
+    const { ctx, frames } = run;
+    assert.equal(frames.length, 1, `order frames sent: ${frames.join(' ')}`);
+    const order = JSON.parse(frames[0].replace(/^\d*42/, ''))[1];
+    assert.equal(order.amount, 2);
+    assert.equal(ctx.orders.length, 0, `button orders: ${ctx.orders.length}`);
+    assert.equal(ctx.state.botRunning, true);
+  } finally { close(run.ctx); }
 });
