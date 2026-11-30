@@ -156,6 +156,7 @@
     '.chip.loss{background:rgba(248,113,113,.12);color:#f87171;border:1px solid rgba(248,113,113,.35)}',
     '.chip.draw{background:rgba(148,163,184,.12);color:#cbd5e1;border:1px solid #475569}',
     '.av-status.error{color:#f87171}.av-status.running{color:#34d399}',
+    '.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}',
     '.limit-card{border:1px solid #7c3aed;border-radius:12px;padding:12px;margin:0 0 10px;background:rgba(124,58,237,.08)}',
     '.limit-card h4{margin:0 0 6px;font-size:14px;font-weight:800;color:#e9d5ff}',
     '.limit-card p{margin:0 0 6px;font-size:12.5px;line-height:1.5;color:#cbd5e1}',
@@ -208,9 +209,11 @@
     '    </div>',
     '    <div class="av-controls"><button class="av-btn av-btn-green start">▶ Start</button><button class="av-btn av-btn-red stop">■ Stop</button></div>',
     '    <div class="chip result"></div>',
-        // Announced by screen readers (polite); render() only rewrites it when the text changes,
-    // so the 1 s refresh does not repeat the same status.
-    '    <div class="av-status status" role="status" aria-live="polite"></div>',
+    // The visible line updates on every refresh (it can carry a settling countdown). Screen
+    // readers hear the hidden .status-live copy, rewritten only when the text with its digits
+    // normalised changes, so a countdown tick is not re-announced.
+    '    <div class="av-status status"></div>',
+    '    <div class="sr-only status-live" role="status" aria-live="polite"></div>',
     '    <div class="limit-card" hidden>',
     '      <h4>Your 10 free demo trades are used</h4>',
     '      <p>You used all 10 free Demo Martingale trades.</p>',
@@ -329,6 +332,7 @@
   // starts (the green dot shows it is running) and unfold it when the bot stops, so a stop
   // reason or the demo-limit card is seen. null = first render: leave the saved state alone.
   var wasRunning = null;
+  var lastAnnounceKey = null;
   // The backend sleeps when idle and can take longer than the runtime's 15 s request budget
   // to wake (seen on a real iPhone the morning after). Keep re-checking quietly instead of
   // leaving the user on an error: every 10 s, up to 12 times.
@@ -404,6 +408,8 @@
       : (!s.lastTradeStatus || /^settings updated|^setting:/i.test(s.lastTradeStatus) ? 'Ready — press Start' : s.lastTradeStatus));
     var statusText = 'Status: ' + message;
     if (status.textContent !== statusText) status.textContent = statusText;
+    var announceKey = statusText.replace(/\d+/g, '#');
+    if (announceKey !== lastAnnounceKey) { lastAnnounceKey = announceKey; $('.status-live').textContent = statusText; }
     var problem = !s.botRunning && !checking && (offline || s.lastBotError || s.pageState === 'login');
     status.className = 'av-status status' + (s.botRunning ? ' running' : problem ? ' error' : '');
     // Demo trade cap: the license check says no trades remain on the free plan.

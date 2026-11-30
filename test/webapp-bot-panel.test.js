@@ -116,12 +116,16 @@ test('the status is a polite live region and the fold button reports open or clo
     await new Promise(r => setTimeout(r, 50));
     const shadow = win.document.getElementById('avalisa-webapp-bot').shadowRoot;
     const status = shadow.querySelector('.status');
-    assert.equal(status.getAttribute('role'), 'status');
-    assert.equal(status.getAttribute('aria-live'), 'polite');
+    const live = shadow.querySelector('.status-live');
+    assert.equal(status.getAttribute('role'), null, 'the visible line is not itself a live region');
+    assert.equal(status.getAttribute('aria-live'), null);
+    assert.equal(live.getAttribute('role'), 'status');
+    assert.equal(live.getAttribute('aria-live'), 'polite');
     win.AvalisaWebappPanel.render();
-    const node = status.firstChild;
+    assert.equal(live.textContent, status.textContent);
+    const node = live.firstChild;
     win.AvalisaWebappPanel.render();
-    assert.equal(status.firstChild, node, 'unchanged status text is not rewritten');
+    assert.equal(live.firstChild, node, 'unchanged status text is not re-announced');
 
     const toggle = shadow.querySelector('.toggle');
     const before = toggle.getAttribute('aria-expanded');
@@ -129,6 +133,45 @@ test('the status is a polite live region and the fold button reports open or clo
     toggle.click();
     assert.equal(toggle.getAttribute('aria-expanded'), before === 'true' ? 'false' : 'true');
     assert.equal(shadow.querySelector('.dock').classList.contains('closed'), before === 'true');
+  } finally {
+    win.close();
+  }
+});
+
+// A settling countdown rewrites lastTradeStatus every result poll; the visible line follows it,
+// but screen readers only hear it again when the words change, not when a digit ticks.
+test('a settling countdown tick updates the visible status without re-announcing it', async () => {
+  const dom = new JSDOM('<!doctype html><html><head></head><body><div>QT Demo USD 100.00</div></body></html>', {
+    url: 'https://m.po.trade/en/cabinet/demo-quick-high-low/',
+    runScripts: 'outside-only',
+  });
+  const win = dom.window;
+  win.TextDecoder = TextDecoder;
+  win.AbortController = AbortController;
+  win.fetch = async () => { throw new Error('offline in test'); };
+  try {
+    win.eval(`${runtime}\n//# sourceURL=ProofRuntime.js`);
+    await new Promise(r => setTimeout(r, 50));
+    win.AvalisaProof.scan = () => {};
+    win.eval(`${panel}\n//# sourceURL=panel.js`);
+    await new Promise(r => setTimeout(r, 50));
+    const shadow = win.document.getElementById('avalisa-webapp-bot').shadowRoot;
+    const status = shadow.querySelector('.status');
+    const live = shadow.querySelector('.status-live');
+    const base = JSON.parse(win.AvalisaProof.snapshot());
+    const show = (patch) => {
+      win.AvalisaProof.snapshot = () => JSON.stringify(Object.assign({}, base, { botRunning: true, demoMode: 'confirmed' }, patch));
+      win.AvalisaWebappPanel.render();
+    };
+    show({ lastTradeStatus: 'trade open $1; settling (12s left)' });
+    assert.match(status.textContent, /settling \(12s left\)/);
+    assert.match(live.textContent, /settling \(12s left\)/);
+    const node = live.firstChild;
+    show({ lastTradeStatus: 'trade open $1; settling (11s left)' });
+    assert.match(status.textContent, /settling \(11s left\)/, 'the visible line still counts down');
+    assert.equal(live.firstChild, node, 'a countdown tick is not re-announced');
+    show({ lastTradeStatus: 'waiting for next signal' });
+    assert.match(live.textContent, /waiting for next signal/, 'a new status is announced');
   } finally {
     win.close();
   }
