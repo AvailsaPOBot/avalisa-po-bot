@@ -464,3 +464,58 @@ test('13. after a safe-stop on an unexpected error, a cycle still in flight plac
     assert.equal(orders.length, 0, `orders placed after the safe-stop: ${orders.length}`);
   } finally { close(ctx); }
 });
+
+// F2 completion, change B: a ladder-ceiling stop inside the result step ends the cycle.
+
+// Runs one $1 trade that loses on a $1 ceiling, so the next step ($2) is over the ceiling and
+// the bot stops. Timers run 20x fast: the 30 s expiry resolves in ~1.6 s, the 6 s trade delay
+// is 300 ms.
+async function ladderCeilingStop() {
+  const ctx = load(INPUT_PAGE, { timeScale: 20 });
+  const { proof, orders, state, win } = ctx;
+  const balance = win.document.body.firstElementChild;
+  win.document.querySelectorAll('.btn-call, .btn-put').forEach(button => button.addEventListener('click', () => {
+    balance.textContent = `QT Demo USD ${(100 - orders.length).toFixed(2)}`; // the stake leaves the balance and never comes back
+  }));
+  proof.setSettings({ settings: { startAmount: 1, maxProofAmount: 1, martingaleSteps: 'infinite', martingaleMultiplier: 2, delaySeconds: 6, timeframe: 'S30' } });
+  await wait(20);
+  assert.equal(await proof.startBot(), true);
+  assert.equal(orders.length, 1, 'first order');
+  await until(() => !state.botRunning, 'ladder ceiling stop', 8000);
+  return ctx;
+}
+
+test('14. a ladder-ceiling stop keeps its reason and arms no next trade: a Start within the delay places one order, no Start places none', async () => {
+  // (a) Start again within the trade delay.
+  let ctx = await ladderCeilingStop();
+  try {
+    const { proof, net, orders, state } = ctx;
+    const stopStatus = state.lastTradeStatus;
+    net.hold = true;
+    const start = proof.startBot();
+    await net.waitPending(1, 'Start licence check');
+    net.release();
+    await net.waitPending(1, 'new cycle licence check'); // the new cycle is parked
+    await wait(400); // the 6 s trade delay (300 ms here) has passed
+    const parkedCycles = net.pending.length;
+    net.releaseAll();
+    await start;
+    await wait(100);
+    assert.equal(parkedCycles, 1, `trade cycles in flight after the trade delay: ${parkedCycles}`);
+    assert.equal(orders.length - 1, 1, `orders after the second Start: ${orders.length - 1}`);
+    assert.ok(stopStatus.startsWith('bot Martingale stopped:'), `status after the stop: ${stopStatus}`);
+  } finally { close(ctx); }
+
+  // (b) No Start: nothing runs when the delay has passed.
+  ctx = await ladderCeilingStop();
+  try {
+    const { net, orders, state } = ctx;
+    assert.ok(state.lastTradeStatus.startsWith('bot Martingale stopped:'), `status after the stop: ${state.lastTradeStatus}`);
+    const checksBefore = net.licenseChecks;
+    await wait(600); // twice the trade delay
+    assert.equal(net.licenseChecks - checksBefore, 0, 'no licence check after the stop');
+    assert.equal(orders.length, 1, `orders after the stop: ${orders.length - 1}`);
+    assert.equal(state.botRunning, false);
+    assert.ok(state.lastTradeStatus.startsWith('bot Martingale stopped:'), `status after the delay: ${state.lastTradeStatus}`);
+  } finally { close(ctx); }
+});

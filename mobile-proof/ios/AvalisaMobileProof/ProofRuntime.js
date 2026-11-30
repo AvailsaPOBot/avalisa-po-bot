@@ -2041,6 +2041,11 @@
         balanceAfter,
       });
       applyMartingale(result);
+      // applyMartingale stops the bot when the next step would exceed the amount ceiling.
+      // Carrying on used to replace that stop reason with "bot result LOSS; next $X" and to
+      // arm the timer for the next trade after the stop: a Start within the trade delay then
+      // ran two cycles and placed two orders.
+      if (!state.botRunning) return;
       if (result === 'unknown') {
         state.unknownResultStreak += 1;
         if (state.unknownResultStreak >= MAX_UNKNOWN_RESULTS) {
