@@ -19,6 +19,58 @@
 Never leave it broken or mid-refactor. Smoke test (`node test/extension-settings-smoke.test.js`)
 must pass before any commit that touches it. The AGE dispatcher enforces this (fail-closed revert).
 
+## Trading-path fixes F1, F2, F4 — 2026-12-01 — Board-approved, Demo-tested, no version bump
+
+Board, 2026-11-30: "Yes, fix all three" (F1, F2, F4 of the 30 Nov audit; Demo test first).
+No version bump in this commit set: the extension part reaches users with the next store
+release (2.4.26, the Board's action; `manifest.json` is untouched), and the phone runtime keeps
+its label `1.5-expiry-confirmed` and goes live when `main` is pushed (Vercel).
+
+Extension (`content.js`, one new field in `state.js`):
+- **F1. Stop during a long trade reads the result.** The Stop watchdog fired a fixed 60 s
+  after Stop, so a trade with more than a minute left was marked "unresolved": the result was
+  never read and Start demanded a manual check. It now waits until the trade's result is due
+  plus 120 s, checks again when it fires (a late open moves the due time), and is cleared when
+  the trade resolves.
+- **F4. A trade-limit, network-error or Avalisa Bot allowance stop in the middle of a ladder
+  keeps the ladder** for 30 minutes ("ladder saved for 30 minutes"); the next Start resumes at
+  the same rung, as after a payout halt. The save runs after the stop and cannot change it: no
+  telemetry, nothing at all at step 0, and a storage failure only means no note. The save is
+  read back and must be this stop's own write; only then is the session record removed, so
+  **a tab reload after such a stop no longer restarts the bot by itself** (it used to resume
+  from the session record and leave the saved ladder behind for a later Start).
+
+Webapp Bot runtime (`mobile-proof/ios/AvalisaMobileProof/ProofRuntime.js`, mirrored
+byte-for-byte to `dashboard/public/webapp-bot/runtime.js`):
+- **F2. Stop then Start can no longer place two orders.** Every cycle carries a generation
+  token; a cycle cancelled by Stop never clicks, cannot stop the new run and cannot arm a
+  trade.
+- **The order is only placed on the expiry the bot confirmed.** If Pocket Option shows another
+  expiry at the last look before the order (changed while the amount was typed, left pending
+  in the picker, committed by a popup's close tap) or none can be read, the bot stops and
+  says why instead of ordering.
+- **A Martingale stop at the device's amount ceiling keeps its reason on screen** and arms no
+  further trade; a quick Start after it places one order.
+
+Tests: root 162 (was 112), extension 33. New files `test/extension-stop-watchdog.test.js` (7),
+`test/extension-license-stop-ladder.test.js` (21), `test/webapp-bot-stop-start-race.test.js`
+(22); the code before the fixes fails them (`AVALISA_LICENSE_LADDER_SOURCE`,
+`AVALISA_RUNTIME_PATH` point a run at another source file).
+
+Demo evidence (Pocket Option free try-demo, virtual money, no account): each defect was
+reproduced on `f138078` and is absent on this code, including the reload case. Artifacts:
+`~/ai-jobs/avalisa-ceo/state/demo-scenarios/` (`f1`, `f2`, `f2c`, `f4`, `f4r` `-current` /
+`-fixed` / `-final` `.json`).
+
+Known and NOT changed (trading code, each needs Board approval):
+- Phone: an order above $1 is sent by re-using the last captured order frame with only amount
+  and direction rewritten, so its pair and expiry come from the earlier order. It matters
+  when the pair or timeframe changes between orders.
+- Extension: a payout halt saves the ladder but leaves the session record, so a reload can
+  still resume from the record there.
+- Phone: when Pocket Option's expiry block is hidden the bot falls back to its last saved
+  value, so the "could not be read" stop is rarely reached.
+
 ## Backend + dashboard deps — 2026-11-24 — licence check spends fewer DB round trips
 
 No extension change, so no extension version. Backend `POST /api/license/check`, same
