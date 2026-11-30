@@ -29,10 +29,10 @@
   </style>
 </head>
 <body>
-  <input id="email" type="email" placeholder="Email" autocomplete="username" />
-  <input id="password" type="password" placeholder="Password" autocomplete="current-password" />
+  <input id="email" type="email" placeholder="Email" aria-label="Avalisa account email" autocomplete="username" />
+  <input id="password" type="password" placeholder="Password" aria-label="Avalisa account password" autocomplete="current-password" />
   <button id="submit">Sign in</button>
-  <div class="msg" id="msg"></div>
+  <div class="msg" id="msg" role="status" aria-live="polite"></div>
   <div class="account-links"><a href="https://avalisabot.vercel.app/register" target="_blank" rel="noopener">Create an account</a> &middot; <a href="https://avalisabot.vercel.app/login" target="_blank" rel="noopener">Forgot password?</a></div>
   <div class="note">Your Avalisa account is separate from Pocket Option.<br />Type credentials inside the extension.</div>
   <script src="login.js"></script>

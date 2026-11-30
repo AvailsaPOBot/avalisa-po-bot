@@ -34,3 +34,12 @@ test('the login iframe is tall enough for the links and the note', async () => {
   assert.ok(Number(m[1]) >= 192,
     `login iframe is ${m[1]}px but the content measures 192px - the note will be clipped`);
 });
+
+// Sign-in errors ("Invalid credentials", the slow-server notice, timeouts) are written
+// into #msg; without a live region a screen-reader user never hears why nothing happened.
+test('login fields have accessible names and the message line is announced', async () => {
+  const login = await readFile(loginPath, 'utf8');
+  assert.match(login, /<input id="email"[^>]*aria-label="[^"]+"/);
+  assert.match(login, /<input id="password"[^>]*aria-label="[^"]+"/);
+  assert.match(login, /<div class="msg" id="msg" role="status" aria-live="polite"><\/div>/);
+});
