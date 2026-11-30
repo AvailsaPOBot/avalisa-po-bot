@@ -308,8 +308,9 @@ async function consumePausedLadder(settings) {
 // upload's retry messages would replace the stop status, and at step 0 nothing may change at
 // all), and a storage failure only means there is no "ladder saved" note. The save is read
 // back to confirm it; the read-back must find this write, not an older ladder. Only after a
-// confirmed save, while no Start or Stop happened in the meantime, is the session record removed. Returns true when a ladder was saved and confirmed
-// and no Start or Stop happened in the meantime.
+// confirmed save, while no Start or Stop happened in the meantime, is the session record
+// removed. Returns true when a ladder was saved and confirmed and no Start or Stop happened in
+// the meantime.
 async function saveLadderAfterStop(reason, generation) {
   const stillStopped = () => !state.running && state.cycleGeneration === generation;
   let saved = false;
