@@ -107,7 +107,7 @@
   inset: 0;
   background:
     linear-gradient(90deg, rgba(10, 13, 19, 0.14), rgba(10, 13, 19, 0.78)),
-    url('../assets/po-graph-sanitized.png') 43% 54% / cover;
+    url('../assets/po-graph-sanitized.webp') 43% 54% / cover;
 }
 
 .alt-monitor__bot {
@@ -263,7 +263,7 @@
   gap: 1.1rem;
   background:
     linear-gradient(90deg, rgba(10, 12, 18, 0.28), rgba(10, 12, 18, 0.82)),
-    url('../assets/po-graph-sanitized.png') 42% 55% / cover;
+    url('../assets/po-graph-sanitized.webp') 42% 55% / cover;
 }
 
 .alt-video-card__play {
@@ -1236,7 +1236,7 @@
   border-radius: 1.35rem;
   background:
     linear-gradient(90deg, rgba(244, 248, 246, 0.04), rgba(244, 248, 246, 0.76)),
-    url('../assets/po-graph-sanitized.png') 43% 54% / cover;
+    url('../assets/po-graph-sanitized.webp') 43% 54% / cover;
 }
 
 .fresh-bot-widget {
@@ -1424,7 +1424,7 @@
   gap: 0.7rem;
   background:
     linear-gradient(90deg, rgba(10, 20, 16, 0.1), rgba(10, 20, 16, 0.72)),
-    url('../assets/po-graph-sanitized.png') 42% 55% / cover;
+    url('../assets/po-graph-sanitized.webp') 42% 55% / cover;
   color: #ffffff;
   text-decoration: none;
 }
@@ -2048,7 +2048,7 @@
   align-items: center;
   background:
     linear-gradient(90deg, rgba(9, 10, 16, 0.64), rgba(9, 10, 16, 0.88)),
-    url('../assets/po-graph-sanitized.png') 43% 55% / cover;
+    url('../assets/po-graph-sanitized.webp') 43% 55% / cover;
 }
 
 .landing-step-mini-window {
@@ -2258,7 +2258,7 @@
   border: 1px solid rgba(212, 162, 86, 0.2);
   background:
     linear-gradient(90deg, rgba(10, 10, 15, 0.1), rgba(10, 10, 15, 0.72)),
-    url('../assets/po-graph-sanitized.png') 43% 55% / cover;
+    url('../assets/po-graph-sanitized.webp') 43% 55% / cover;
 }
 
 .landing-demo__mock-chart {

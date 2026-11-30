@@ -743,7 +743,7 @@
   border: 1px solid rgba(237, 237, 237, 0.08);
   background:
     linear-gradient(90deg, rgba(10, 10, 15, 0.05), rgba(10, 10, 15, 0.76)),
-    url('./assets/po-graph-sanitized.png') 43% 56% / cover;
+    url('./assets/po-graph-sanitized.webp') 43% 56% / cover;
   opacity: 0.8;
 }
 
@@ -847,7 +847,7 @@
   inset: 0;
   background:
     linear-gradient(180deg, rgba(10, 10, 15, 0.12), rgba(10, 10, 15, 0.76)),
-    url('./assets/po-graph-sanitized.png') 42% 56% / cover;
+    url('./assets/po-graph-sanitized.webp') 42% 56% / cover;
 }
 
 .pricing-product-visual__bot {

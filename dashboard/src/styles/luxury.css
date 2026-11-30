@@ -2528,7 +2528,7 @@
   border-radius: 0.85rem;
   background:
     linear-gradient(90deg, rgba(5, 6, 7, 0.78), rgba(5, 6, 7, 0.18)),
-    url('../assets/po-graph-sanitized.png') center / cover;
+    url('../assets/po-graph-sanitized.webp') center / cover;
 }
 
 .lux-auth-visual--login,
