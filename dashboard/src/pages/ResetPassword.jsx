@@ -43,8 +43,8 @@ export default function ResetPassword() {
           {token ? (
             <>
               <p>Enter a new password for your Avalisa PO Bot account.</p>
-              <label><Lock size={15} /> New password<input type="password" required placeholder="••••••••" value={form.password} onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))} /></label>
-              <label><Lock size={15} /> Confirm password<input type="password" required placeholder="••••••••" value={form.confirm} onChange={(e) => setForm((f) => ({ ...f, confirm: e.target.value }))} /></label>
+              <label><Lock size={15} /> New password<input type="password" required autoComplete="new-password" placeholder="••••••••" value={form.password} onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))} /></label>
+              <label><Lock size={15} /> Confirm password<input type="password" required autoComplete="new-password" placeholder="••••••••" value={form.confirm} onChange={(e) => setForm((f) => ({ ...f, confirm: e.target.value }))} /></label>
               <button type="submit" disabled={loading}>{loading ? 'Updating...' : 'Update password'}</button>
             </>
           ) : (

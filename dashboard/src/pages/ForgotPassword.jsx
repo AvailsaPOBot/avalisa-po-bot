@@ -36,7 +36,7 @@ export default function ForgotPassword() {
           ) : (
             <>
               <p>Enter the email for your account and we'll send you a link to set a new password.</p>
-              <label><Mail size={15} /> Email<input type="email" required placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+              <label><Mail size={15} /> Email<input type="email" required autoComplete="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} inputMode="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
               <button type="submit" disabled={loading}>{loading ? 'Sending...' : 'Send reset link'}</button>
             </>
           )}

@@ -54,8 +54,8 @@ export default function Login() {
           <h1>Welcome back</h1>
           <p>Sign in to your dashboard and keep your Pocket Option workflow synced.</p>
 
-          <label><Mail size={15} /> Email<input type="email" required placeholder="you@example.com" value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} /></label>
-          <label><Lock size={15} /> Password<input type="password" required placeholder="••••••••" value={form.password} onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))} /></label>
+          <label><Mail size={15} /> Email<input type="email" required autoComplete="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} inputMode="email" placeholder="you@example.com" value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} /></label>
+          <label><Lock size={15} /> Password<input type="password" required autoComplete="current-password" placeholder="••••••••" value={form.password} onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))} /></label>
 
           <div className="lux-auth-options">
             <label><input type="checkbox" checked={form.remember} onChange={(e) => setForm((f) => ({ ...f, remember: e.target.checked }))} /> Remember me</label>
