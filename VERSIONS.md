@@ -26,7 +26,7 @@ No version bump in this commit set: the extension part reaches users with the ne
 release (2.4.26, the Board's action; `manifest.json` is untouched), and the phone runtime keeps
 its label `1.5-expiry-confirmed` and goes live when `main` is pushed (Vercel).
 
-Extension (`content.js`, one new field in `state.js`):
+Extension (`content.js`; one new field and one new constant in `state.js`):
 - **F1. Stop during a long trade reads the result.** The Stop watchdog fired a fixed 60 s
   after Stop, so a trade with more than a minute left was marked "unresolved": the result was
   never read and Start demanded a manual check. It now waits until the trade's result is due
@@ -45,27 +45,31 @@ byte-for-byte to `dashboard/public/webapp-bot/runtime.js`):
 - **F2. Stop then Start can no longer place two orders.** Every cycle carries a generation
   token; a cycle cancelled by Stop never clicks, cannot stop the new run and cannot arm a
   trade.
-- **The order is only placed on the expiry the bot confirmed.** If Pocket Option shows another
-  expiry at the last look before the order (changed while the amount was typed, left pending
-  in the picker, committed by a popup's close tap) or none can be read, the bot stops and
-  says why instead of ordering.
+- **A tapped order is only placed on the expiry the bot confirmed.** If Pocket Option shows
+  another expiry at the last look before the tap (changed while the amount was typed, left
+  pending in the picker, committed by a popup's close tap) or none can be read, the bot stops
+  and says why instead of ordering. An order above $1 that goes out by re-using a captured
+  socket frame is checked against the page before it is sent, but its own expiry still comes
+  from the earlier order (see "Known and NOT changed").
 - **A Martingale stop at the device's amount ceiling keeps its reason on screen** and arms no
   further trade; a quick Start after it places one order.
 
 Tests: root 162 (was 112), extension 33. New files `test/extension-stop-watchdog.test.js` (7),
 `test/extension-license-stop-ladder.test.js` (21), `test/webapp-bot-stop-start-race.test.js`
-(22); the code before the fixes fails them (`AVALISA_LICENSE_LADDER_SOURCE`,
-`AVALISA_RUNTIME_PATH` point a run at another source file).
+(22); the code before the fixes fails them (`AVALISA_STOP_WATCHDOG_SOURCE`,
+`AVALISA_LICENSE_LADDER_SOURCE`, `AVALISA_RUNTIME_PATH` point a run at another source file).
 
-Demo evidence (Pocket Option free try-demo, virtual money, no account): each defect was
-reproduced on `f138078` and is absent on this code, including the reload case. Artifacts:
+Demo evidence (Pocket Option free try-demo, virtual money, no account): F1, F2, F4 and the
+ceiling stop were reproduced on `f138078` and are absent on this code. The reload case was
+reproduced on the F4 code before its fix (`767c3d2`) and is absent on this code. Artifacts:
 `~/ai-jobs/avalisa-ceo/state/demo-scenarios/` (`f1`, `f2`, `f2c`, `f4`, `f4r` `-current` /
 `-fixed` / `-final` `.json`).
 
 Known and NOT changed (trading code, each needs Board approval):
-- Phone: an order above $1 is sent by re-using the last captured order frame with only amount
-  and direction rewritten, so its pair and expiry come from the earlier order. It matters
-  when the pair or timeframe changes between orders.
+- Phone: a bot order above $1 is, whenever Pocket Option's socket is open and an earlier
+  order frame was captured, sent by re-using that frame with only amount and direction
+  rewritten, so its pair and expiry come from the earlier order. It matters when the pair or
+  timeframe changes between orders.
 - Extension: a payout halt saves the ladder but leaves the session record, so a reload can
   still resume from the record there.
 - Phone: when Pocket Option's expiry block is hidden the bot falls back to its last saved
