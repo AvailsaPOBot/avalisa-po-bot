@@ -1,7 +1,9 @@
 import { Mail, ShieldCheck } from 'lucide-react';
 import '../styles/luxury.css';
+import { usePageMeta } from '../hooks/usePageMeta';
 
 export default function Privacy() {
+  usePageMeta({ title: 'Privacy Policy | Avalisa PO Bot', description: 'This Privacy Policy explains how Avalisa Bot collects, uses, and protects your information when you use our Chrome extension and dashboard.', path: '/privacy' });
   const sections = [
     {
       title: '1. Information We Collect',

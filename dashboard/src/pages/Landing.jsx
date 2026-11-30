@@ -8,6 +8,7 @@ import { AFFILIATE_LINK } from '../lib/affiliate';
 import HeroSlab from './landing-v3/HeroSlab';
 import '../styles/home.css';
 import '../styles/landing-v3.css';
+import { usePageMeta } from '../hooks/usePageMeta';
 
 // The promo code the affiliate link applies (promoCodeConsistency.test.jsx keeps the two in sync).
 const AFFILIATE_PROMO_CODE = 'WELCOME50'; // eslint-disable-line no-unused-vars
@@ -81,6 +82,7 @@ function useReveal(rootRef) {
 }
 
 export default function Landing() {
+  usePageMeta({ title: 'Free Demo | Avalisa PO Bot for Pocket Option', description: HERO.sub, path: '/' });
   const { user } = useAuth();
   const phone = usePhoneLike();
   const startHref = phone ? '/webapp' : user ? '/dashboard' : '/register';

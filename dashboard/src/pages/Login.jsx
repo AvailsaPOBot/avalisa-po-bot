@@ -7,8 +7,10 @@ import { API_BASE } from '../lib/api';
 import { AVALISA_CHARACTER_IMAGE } from '../lib/brandAssets';
 import { clearNext, safeNext, stashNext, withNext } from '../lib/authNext';
 import '../styles/luxury.css';
+import { usePageMeta } from '../hooks/usePageMeta';
 
 export default function Login() {
+  usePageMeta({ title: 'Welcome back | Avalisa PO Bot' });
   const { login } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();

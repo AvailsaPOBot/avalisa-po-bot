@@ -7,6 +7,7 @@ import '../styles/luxury.css';
 import '../styles/landing-v3.css';
 import '../styles/pages-v3.css';
 import PageHead, { PageLabel } from '../components/v3/PageHead';
+import { usePageMeta } from '../hooks/usePageMeta';
 
 const STORE_URL =
   'https://chromewebstore.google.com/detail/avalisa-po-bot/mkcpdbnlofljijfjiglkodddicpgdapa';
@@ -190,6 +191,7 @@ function LicenceCheck() {
 }
 
 export default function Guide() {
+  usePageMeta({ title: 'How to set up Avalisa PO Bot', description: 'A complete walkthrough: installing, your first run on a demo balance, what every setting actually does, and what to do when something looks wrong. Start on the free demo — it needs no payment and no card.', path: '/guide' });
   // Phones and tablets start on the Phone / Tablet quick start; desktop keeps Desktop Chrome.
   const phoneDevice = isPhoneLike();
   const [setupMode, setSetupMode] = useState(phoneDevice ? 'phone' : 'desktop');

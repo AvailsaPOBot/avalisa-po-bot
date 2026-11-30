@@ -16,6 +16,7 @@ import {
 } from '../lib/checkout';
 import { AFFILIATE_LINK } from '../lib/affiliate';
 import { usePhoneLike } from '../lib/device';
+import { usePageMeta } from '../hooks/usePageMeta';
 
 const API_BASE = import.meta.env.REACT_APP_API_URL || 'https://avalisa-backend.onrender.com';
 const PRICING_VIEW_SESSION_KEY = 'avalisa-pricing-view-sent';
@@ -140,6 +141,7 @@ function renderFaqAnswer(answer) {
 }
 
 export default function Pricing() {
+  usePageMeta({ title: 'Simple, transparent pricing | Avalisa PO Bot', description: 'Every Avalisa account starts with 10 free Demo trades. No card required.', path: '/pricing' });
   const phone = usePhoneLike();
   const location = useLocation();
   const navigate = useNavigate();

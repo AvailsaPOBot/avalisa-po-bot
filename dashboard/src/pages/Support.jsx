@@ -3,6 +3,7 @@ import { MessageCircle, PlugZap, Receipt, Send, Settings, ShieldCheck } from 'lu
 import api from '../lib/api';
 import { HUMAN_FOLLOW_UP_LABEL, createAssistantMessage } from '../lib/supportChat';
 import '../styles/luxury.css';
+import { usePageMeta } from '../hooks/usePageMeta';
 
 const topics = [
   [PlugZap, 'Connect PO', 'Register, install, and open the overlay on Pocket Option.'],
@@ -12,6 +13,7 @@ const topics = [
 ];
 
 export default function Support() {
+  usePageMeta({ title: 'Talk to Avalisa | Avalisa PO Bot', description: 'Use support for setup, account access, plan questions, and Pocket Option extension troubleshooting. Avalisa keeps answers focused on the product.', path: '/support' });
   const [messages, setMessages] = useState([
     { role: 'assistant', content: 'Hi, I am Avalisa. Ask me about setup, pricing, account access, or bot controls.' },
   ]);

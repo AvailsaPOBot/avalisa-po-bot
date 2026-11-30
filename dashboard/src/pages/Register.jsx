@@ -10,8 +10,10 @@ import { clearNext, safeNext, stashNext, withNext } from '../lib/authNext';
 import '../styles/luxury.css';
 import '../styles/landing-v3.css';
 import '../styles/pages-v3.css';
+import { usePageMeta } from '../hooks/usePageMeta';
 
 export default function Register() {
+  usePageMeta({ title: 'Start with a free Demo | Avalisa PO Bot' });
   const { register } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
