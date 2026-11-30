@@ -123,6 +123,11 @@
   };
   let botTimer = null;
   let interimTimer = null;
+  // Every Start, Stop and safe-stop opens a new generation. A trade cycle remembers the
+  // generation it began in and gives up as soon as a newer one exists, so a cycle that was
+  // part-way through when Stop was tapped can never place an order, even when Start follows
+  // at once and botRunning is true again.
+  let botGeneration = 0;
   let latestTradeWs = null;
   let latestTradeSend = null;
 
@@ -1849,6 +1854,7 @@
   }
 
   function stopBot(reason = 'stopped') {
+    botGeneration += 1;
     state.botRunning = false;
     state.botMode = 'stopped';
     state.botInTrade = false;
@@ -1885,6 +1891,7 @@
       botInTrade: state.botInTrade,
       tradeLock: state.tradeLock,
     };
+    botGeneration += 1;
     state.botRunning = false;
     state.botMode = 'stopped';
     state.botInTrade = false;
@@ -2082,14 +2089,16 @@
     botTimer = window.setTimeout(poll, settleAtMs + 2000);
   }
 
-  async function runBotTrade() {
+  async function runBotTrade(generation = botGeneration) {
     scan();
-    if (!state.botRunning || state.botInTrade) return;
+    if (generation !== botGeneration || !state.botRunning || state.botInTrade) return;
     if (!canTradeCurrentAccount()) {
       stopBot(`blocked: account mode not confirmed (${state.demoMode})`);
       return;
     }
-    if (!(await ensureTradeAccess())) {
+    const tradeAccess = await ensureTradeAccess();
+    if (generation !== botGeneration) return;
+    if (!tradeAccess) {
       stopBot(`blocked: ${state.licenseReason || 'license check failed'}`);
       return;
     }
@@ -2119,6 +2128,7 @@
     // an unknown expiry is how the ladder ended up doubling on unresolved trades.
     const requestedTf = requestedTradeTimeframe();
     const expiry = await applyTimeframe(requestedTf);
+    if (generation !== botGeneration) return;
     state.lastExpiryStatus = `${expiry.label}: ${expiry.reason}`;
     if (!expiry.ok) {
       stopBot(`stopped: could not set ${expiry.label} expiry on Pocket Option (${expiry.reason})`);
@@ -2134,6 +2144,7 @@
     state.botPendingDirection = direction;
     persistBotState('placing');
     await prepareAmountAsync(amount);
+    if (generation !== botGeneration) return;
     const clicked = placeDemoTrade(direction, amount, { allowProofMartingale: true, botInternal: true });
     if (!clicked) {
       state.botInTrade = false;
@@ -2163,9 +2174,12 @@
       post();
       return true;
     }
+    botGeneration += 1;
+    const generation = botGeneration;
     if (!(await ensureTradeAccess())) {
       return false;
     }
+    if (generation !== botGeneration) return false;
     state.botRunning = true;
     state.botMode = botModeName();
     state.martingaleStep = 0;
@@ -2182,14 +2196,18 @@
       : `bot started: ${state.settings.strategy}, running until stopped`;
     persistBotState('started');
     post();
-    return await runBotTradeSafe('start');
+    return await runBotTradeSafe('start', generation);
   }
 
-  async function runBotTradeSafe(phase = 'scheduled-trade') {
+  async function runBotTradeSafe(phase = 'scheduled-trade', generation = botGeneration) {
     try {
-      await runBotTrade();
+      await runBotTrade(generation);
       return true;
     } catch (error) {
+      if (generation !== botGeneration) {
+        console.warn('[Avalisa Webapp] Ignored an error from a cancelled bot cycle:', error);
+        return false;
+      }
       handleBotError(error, phase);
       return false;
     }
@@ -2363,9 +2381,10 @@
   const restoredBot = restoreBotState();
   window.setInterval(scan, 3000);
   if (restoredBot) {
+    const restoredGeneration = botGeneration;
     window.setTimeout(() => {
       scan();
-      if (state.botRunning && canTradeCurrentAccount()) scheduleRunBotTrade();
+      if (restoredGeneration === botGeneration && state.botRunning && canTradeCurrentAccount()) scheduleRunBotTrade();
     }, 2500);
   }
   post();
