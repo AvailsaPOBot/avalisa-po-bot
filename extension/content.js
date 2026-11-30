@@ -307,17 +307,20 @@ async function consumePausedLadder(settings) {
 // after the bot has been stopped and can never change that stop: no telemetry (a failed
 // upload's retry messages would replace the stop status, and at step 0 nothing may change at
 // all), and a storage failure only means there is no "ladder saved" note. The save is read
-// back to confirm it. Only after a confirmed save, while no Start or Stop happened in the
-// meantime, is the session record removed. Returns true when a ladder was saved and confirmed
+// back to confirm it; the read-back must find this write, not an older ladder. Only after a
+// confirmed save, while no Start or Stop happened in the meantime, is the session record removed. Returns true when a ladder was saved and confirmed
 // and no Start or Stop happened in the meantime.
 async function saveLadderAfterStop(reason, generation) {
   const stillStopped = () => !state.running && state.cycleGeneration === generation;
   let saved = false;
   try {
+    const writeStartedAt = Date.now();
     if (await preservePausedLadder(reason, { telemetry: false })) {
       // preservePausedLadder answers true even when the write failed, so read the ladder back.
+      // It must be this write: an older ladder still in storage does not count.
       const stored = await loadPausedLadder();
       saved = !!stored && stored.reason === reason &&
+        Number(stored.savedAt) >= writeStartedAt &&
         Number(stored.currentAmount) === Number(state.currentAmount) &&
         Number(stored.martingaleStep) === Number(state.martingaleStep);
     }

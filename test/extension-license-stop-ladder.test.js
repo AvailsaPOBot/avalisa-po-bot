@@ -414,3 +414,141 @@ test('14. The reviewer\'s stale path no longer ends on an outdated rung', async 
     }
   }
 });
+
+// Tests 15 to 17: the read-back must confirm THIS write. The new write fails silently ('drop')
+// and another ladder is already in storage; the clock is frozen so savedAt is exact.
+const T0 = 1_800_000_000_000;
+class FrozenDate extends Date { static now() { return T0; } }
+function staleLadderStop(name, license, allowanceBlock, stale) {
+  const h = harness({ step: 2, amount: 4, license, allowanceBlock, storageMode: 'drop' });
+  h.ctx.Date = FrozenDate;
+  h.store[KEY] = { startAmount: 1, martingaleMultiplier: 2, martingaleSteps: 'infinite', ...stale };
+  return h;
+}
+async function assertNoNoteSessionKept(h, name) {
+  const sessionBefore = h.store[SESSION];
+  await h.ctx.runTradeCycleUnsafe(3);
+  assert.ok(h.calls.includes('storage.set'), `${name}: a save was attempted`);
+  assert.equal(h.state.running, false, `${name}: bot is stopped`);
+  assert.deepEqual(h.statuses, PLAIN[name], `${name}: statuses exactly the plain stop, no saved note`);
+  assert.ok(!h.calls.includes('clearRuntimeSession'), `${name}: session record not removed`);
+  assert.equal(h.store[SESSION], sessionBefore, `${name}: session record kept`);
+}
+
+test('15. A failed write with a fresh same-reason ladder at another amount in storage gives no note and keeps the session record', async () => {
+  for (const [name, license, allowanceBlock, reason] of REASONS) {
+    const h = staleLadderStop(name, license, allowanceBlock,
+      { reason, currentAmount: 2, martingaleStep: 2, savedAt: T0 });
+    await assertNoNoteSessionKept(h, name);
+  }
+});
+
+test('16. A failed write with a fresh same-reason ladder at another step in storage gives no note and keeps the session record', async () => {
+  for (const [name, license, allowanceBlock, reason] of REASONS) {
+    const h = staleLadderStop(name, license, allowanceBlock,
+      { reason, currentAmount: 4, martingaleStep: 1, savedAt: T0 });
+    await assertNoNoteSessionKept(h, name);
+  }
+});
+
+test('17. A failed write with an older identical ladder (saved 29 minutes ago) in storage gives no note and keeps the session record', async () => {
+  for (const [name, license, allowanceBlock, reason] of REASONS) {
+    const h = staleLadderStop(name, license, allowanceBlock,
+      { reason, currentAmount: 4, martingaleStep: 2, savedAt: T0 - 29 * 60 * 1000 });
+    await assertNoNoteSessionKept(h, name);
+  }
+});
+
+// Test 18 drives the real runTradeCycle -> runTradeCycleUnsafe -> handleTradeCycleError with the
+// real clearRuntimeSession and persistRuntimeSession, modelled on the reviewer's faults-real.js.
+function realCycleHarness({ license, allowanceBlock, removeThrows = false }) {
+  const store = { [SESSION]: { phase: 'resolved', running: true, stopRequested: false } };
+  const log = [];
+  const statuses = [];
+  const chrome = { runtime: { lastError: null, getManifest: () => ({ version: 'x' }) }, storage: { local: {
+    set(o, cb) { log.push('set ' + Object.keys(o)); Object.assign(store, JSON.parse(JSON.stringify(o))); setImmediate(cb); },
+    get(keys, cb) {
+      log.push('get ' + keys);
+      const out = {};
+      for (const k of keys) if (k in store) out[k] = JSON.parse(JSON.stringify(store[k]));
+      setImmediate(() => cb(out));
+    },
+    remove(keys, cb) {
+      log.push('remove ' + keys);
+      if (removeThrows) throw new Error('Extension context invalidated.');
+      for (const k of keys) delete store[k];
+      setImmediate(cb);
+    },
+  } } };
+  const state = {
+    running: true, stopRequested: false, cycleGeneration: 3, tradeLock: false, isTradeOpen: false,
+    martingaleStep: 2, currentAmount: 4, tradesCount: 5, lastDirection: 'call', usedDealIds: new Set(),
+    settings: { startAmount: 1, martingaleMultiplier: 2, martingaleSteps: 'infinite', strategy: 'martingale' },
+    stopWatchdog: null,
+  };
+  const ctx = vm.createContext({
+    state, console: { log() {}, warn() {}, error() {} }, Date, Math, Number, String, parseFloat, Promise,
+    setImmediate, chrome, Object, Array, JSON, Set,
+    PAUSED_LADDER_KEY: KEY, PAUSED_LADDER_MAX_AGE_MS: 30 * 60 * 1000,
+    RUNTIME_SESSION_KEY: SESSION, RUNTIME_SESSION_MAX_AGE_MS: 10 * 60 * 1000, MAX_CYCLE_ERROR_RETRIES: 2,
+    AvalisaTelemetry: { event(...a) { log.push('telemetry ' + a.join(',')); }, session(...a) { log.push('telemetry.session ' + a.join(',')); } },
+    document: { getElementById: () => ({ style: {} }) },
+    setTimeout() { log.push('setTimeout'); return 1; }, clearTimeout() {},
+    updateStatus(kind, text) { statuses.push([kind, text]); log.push('status'); },
+    updateUI() {}, updateTradeCounter() {}, getDefaultSettings: () => ({}),
+    checkLicense: async () => license, getAiAllowanceBlock: () => allowanceBlock,
+    sleep: async () => {},
+    checkPayoutBeforeTrade: async () => { throw new Error('cycle continued past a stop'); },
+  });
+  vm.runInContext(
+    section('function persistRuntimeSession', '// Merge-seed the buffer') +
+    section('function isCycleActive', '// v2.4.8: a single balance') +
+    section('function showLimitReachedMessage', 'function hideLimitReachedMessage') +
+    section('async function handleTradeCycleError', 'async function chooseAvalisaOpportunity') +
+    section('async function runTradeCycle(', '// v2.3.1: stronger guard'),
+    ctx,
+  );
+  return { ctx, state, store, log, statuses };
+}
+
+test('18. A session-record removal that throws leaves the stop as it is, keeps the note, and never reaches the cycle-error retry', async () => {
+  for (const [name, license, allowanceBlock, reason] of REASONS) {
+    const h = realCycleHarness({ license, allowanceBlock, removeThrows: true });
+    let settled = false;
+    h.ctx.runTradeCycle(3).then(() => { settled = true; });
+    for (let i = 0; i < 30; i++) await tick();
+    assert.ok(settled, `${name}: the cycle settles`);
+    assert.ok(h.log.includes('remove ' + SESSION), `${name}: the removal was attempted`);
+    assert.equal(h.store[KEY]?.reason, reason, `${name}: ladder written`);
+    assert.equal(h.state.running, false, `${name}: bot is stopped`);
+    assert.equal(h.state.cycleGeneration, 3, `${name}: generation unchanged`);
+    assert.deepEqual(h.statuses.slice(0, -1), PLAIN[name], `${name}: stop statuses unchanged before the note`);
+    assert.match(h.statuses.at(-1)[1], /[Ll]adder saved for 30 minutes/, `${name}: saved note shown`);
+    assert.ok(!h.statuses.some(s => s[0] === 'running'), `${name}: no running status after the stop`);
+    assert.ok(!h.log.includes('set ' + SESSION), `${name}: no write of the session record`);
+    assert.ok(!h.log.includes('setTimeout'), `${name}: no reload timer`);
+  }
+});
+
+test('19. A Start or Stop while the session-record removal is pending gives no saved note after the removal', async () => {
+  for (const [name, license, allowanceBlock] of REASONS) {
+    for (const event of ['start', 'stop']) {
+      const h = harness({ step: 2, amount: 4, license, allowanceBlock });
+      const held = [];
+      h.ctx.clearRuntimeSession = () => new Promise(resolve => {
+        h.calls.push('clearRuntimeSession');
+        held.push(() => { delete h.store[SESSION]; resolve(); });
+      });
+      const run = h.ctx.runTradeCycleUnsafe(3);
+      for (let i = 0; i < 10 && held.length === 0; i++) await tick();
+      assert.equal(held.length, 1, `${name}/${event}: removal must be pending`);
+      const before = h.statuses.length;
+      h.state.cycleGeneration++; // both Start and stopBot bump the generation
+      if (event === 'start') h.state.running = true;
+      held[0]();
+      await run;
+      assert.equal(h.statuses.length, before, `${name}/${event}: no status after the release`);
+      assert.ok(!h.statuses.some(s => /[Ll]adder saved/.test(s[1])), `${name}/${event}: no saved note`);
+    }
+  }
+});
