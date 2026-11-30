@@ -78,9 +78,20 @@ async function handleClaimSubmit() {
   btn.textContent = 'Submit Claim';
 }
 
+// A claim often arrives while the backend is still waking (cold start can take close
+// to a minute). With the shared 15 s timeout the request was aborted and the user saw
+// "Network error" although the claim could still land, so the claim waits longer and
+// says why after a few seconds.
+const CLAIM_TIMEOUT_MS = 75000;
+const CLAIM_WAKING_NOTICE_MS = 8000;
+
 async function submitClaim(poUid) {
+  const wakingTimer = typeof setTimeout === 'function'
+    ? setTimeout(() => setClaimStatus('⏳ Waking the server - this can take up to a minute...', '#f59e0b'), CLAIM_WAKING_NOTICE_MS)
+    : null;
   try {
-    const data = await apiPost('/api/license/claim', { poUid });
+    const data = await apiPost('/api/license/claim', { poUid }, CLAIM_TIMEOUT_MS);
+    if (wakingTimer !== null) clearTimeout(wakingTimer);
     if (data.status === 'approved') {
       // Instant approval (PocketPartners already confirmed this UID). Before 2.4.22
       // this branch did not exist and an approved user was told to wait 24 hours.
@@ -96,6 +107,7 @@ async function submitClaim(poUid) {
       showClaimError(data.error);
     }
   } catch (err) {
+    if (wakingTimer !== null) clearTimeout(wakingTimer);
     // The backend answers every refused claim (UID taken, already under review,
     // already approved, account linked to another UID) with HTTP 400, and apiPost
     // throws those as Error(data.error). They used to land here and read

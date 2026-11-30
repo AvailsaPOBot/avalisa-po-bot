@@ -5,20 +5,21 @@
 
 const FETCH_TIMEOUT_MS = 15000;
 
-function fetchWithTimeout(url, options) {
+// timeoutMs is optional; every caller that omits it keeps the 15 s default.
+function fetchWithTimeout(url, options, timeoutMs = FETCH_TIMEOUT_MS) {
   const controller = new AbortController();
-  const tid = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  const tid = setTimeout(() => controller.abort(), timeoutMs);
   return fetch(url, { ...options, signal: controller.signal }).finally(() => clearTimeout(tid));
 }
 
-async function apiPost(path, body) {
+async function apiPost(path, body, timeoutMs = FETCH_TIMEOUT_MS) {
   const headers = { 'Content-Type': 'application/json' };
   if (state.jwt) headers['Authorization'] = `Bearer ${state.jwt}`;
   const res = await fetchWithTimeout(`${API_BASE}${path}`, {
     method: 'POST',
     headers,
     body: JSON.stringify(body),
-  });
+  }, timeoutMs);
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
   return data;
