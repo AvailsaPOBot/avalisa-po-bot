@@ -398,7 +398,7 @@
     var blockers = (s.webappReadiness && s.webappReadiness.blockers) || [];
     var status = $('.status');
     var message;
-    if (s.botRunning) message = 'Running · ' + accountLabel(s.demoMode) + ' · ' + (s.lastTradeStatus || '');
+    if (s.botRunning) message = 'Running · ' + accountLabel(s.demoMode) + (s.lastTradeStatus ? ' · ' + s.lastTradeStatus : '');
     else if (s.pageState === 'login') message = 'Sign in to Pocket Option first. When the trading page opens, tap the Avalisa bookmark again.';
     else if (checking) message = 'Checking your Avalisa plan…';
     else if (offline && isNetworkError(s.lastBotError)) message = 'Could not reach the Avalisa server, so the bot stopped before trading. Retrying automatically — or tap Retry.';

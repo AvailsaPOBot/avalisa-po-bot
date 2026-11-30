@@ -172,6 +172,8 @@ test('a settling countdown tick updates the visible status without re-announcing
     assert.equal(live.firstChild, node, 'a countdown tick is not re-announced');
     show({ lastTradeStatus: 'waiting for next signal' });
     assert.match(live.textContent, /waiting for next signal/, 'a new status is announced');
+    show({ lastTradeStatus: '' });
+    assert.equal(status.textContent, 'Status: Running · Demo', 'no dangling separator before a trade status exists');
   } finally {
     win.close();
   }
