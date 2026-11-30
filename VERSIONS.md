@@ -37,14 +37,16 @@ Extension (`content.js`; one new field and one new constant in `state.js`):
   the same rung, as after a payout halt. The save runs after the stop and cannot change it: no
   telemetry, nothing at all at step 0, and a storage failure only means no note. The save is
   read back and must be this stop's own write; only then is the session record removed, so
-  **a tab reload after such a stop no longer restarts the bot by itself** (it used to resume
-  from the session record and leave the saved ladder behind for a later Start).
+  **a tab reload after such a stop no longer restarts the bot by itself** (before, a reload
+  resumed from the session record; the first version of this fix also left the saved ladder
+  behind for a later Start).
 
 Webapp Bot runtime (`mobile-proof/ios/AvalisaMobileProof/ProofRuntime.js`, mirrored
 byte-for-byte to `dashboard/public/webapp-bot/runtime.js`):
 - **F2. Stop then Start can no longer place two orders.** Every cycle carries a generation
-  token; a cycle cancelled by Stop never clicks, cannot stop the new run and cannot arm a
-  trade.
+  token; a cycle cancelled by Stop never presses the trade button or sends an order (it may
+  still finish a tap on the expiry picker or the amount keypad), cannot stop the new run and
+  cannot arm a trade.
 - **The bot's tapped orders are only placed on the expiry the bot confirmed.** If Pocket
   Option shows another expiry at the last look before the tap (changed while the amount was
   typed, left pending in the picker, committed by a popup's close tap) or none can be read,
@@ -57,14 +59,20 @@ byte-for-byte to `dashboard/public/webapp-bot/runtime.js`):
 
 Tests: root 162 (was 112), extension 33. New files `test/extension-stop-watchdog.test.js` (7),
 `test/extension-license-stop-ladder.test.js` (21), `test/webapp-bot-stop-start-race.test.js`
-(22); the code before the fixes fails them (`AVALISA_STOP_WATCHDOG_SOURCE`,
-`AVALISA_LICENSE_LADDER_SOURCE`, `AVALISA_RUNTIME_PATH` point a run at another source file).
+(22); the code before the fixes fails 5 of 7, 17 of 21 and 19 of 22 of them
+(`AVALISA_STOP_WATCHDOG_SOURCE`, `AVALISA_LICENSE_LADDER_SOURCE`, `AVALISA_RUNTIME_PATH` point a
+run at another source file).
 
 Demo evidence (Pocket Option free try-demo, virtual money, no account): F1, F2, F4 and the
 ceiling stop were reproduced on `f138078` and are absent on this code. The reload case was
 reproduced on the F4 code before its fix (`767c3d2`) and is absent on this code. Artifacts:
 `~/ai-jobs/avalisa-ceo/state/demo-scenarios/` (`f1`, `f2`, `f2c`, `f4`, `f4r` `-current` /
 `-fixed` / `-final` `.json`).
+Before any push, the daily canary's own script was run against this code (a private copy;
+phone runtime and extension taken from this branch): PASS on 2026-12-01. On a fresh demo page
+the phone bot set the 30 s expiry itself, passed both new expiry checks and placed one $1
+order; the extension, stopped while its trade was open, read the result. Artifacts:
+`~/ai-jobs/avalisa-ceo/state/demo-scenarios/prepush-canary-68012b5/`.
 
 Known and NOT changed (trading code, each needs Board approval):
 - Phone: a bot order above $1 is, whenever Pocket Option's socket is open and an earlier
