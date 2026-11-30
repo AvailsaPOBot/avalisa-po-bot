@@ -11,7 +11,8 @@ test('Stop keeps pending/open order locked and blocks a quick Start', async () =
     const state = {running:true, tradeLock:true, isTradeOpen:true, tradeLockPhase:phase, cycleGeneration:7};
     let cleared = 0;
     const ctx = vm.createContext({state, setTimeout:()=>1, clearTimeout(){}, updateUI(){}, updateStatus(){}, updateBottomStatus(){},
-      clearTradeLock(){cleared++;}, clearRuntimeSession:async()=>{}, clearPausedLadder:async()=>{}});
+      clearTradeLock(){cleared++;}, clearRuntimeSession:async()=>{}, clearPausedLadder:async()=>{},
+      armStopWatchdog(){}, clearStopWatchdog(){}});
     vm.runInContext(extract('async function startBot()', 'async function saveCurrentSettings()'), ctx);
     ctx.stopBot();
     await ctx.startBot();

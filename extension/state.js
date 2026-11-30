@@ -24,6 +24,7 @@ const state = {
   deviceFingerprint: null,
   stopRequested: false,
   stopAfterTrade: false, // Stop drains the current order before allowing another Start
+  tradeResultDueAt: 0, // ms epoch when the open trade's result is due; 0 = no trade or unknown
   cycleGeneration: 0,  // incremented on each start/stop; stale cycles self-terminate
   affiliateLink: AFFILIATE_LINK,  // updated from DB on startup
   // AI assist (background, non-blocking)
@@ -88,6 +89,9 @@ const IDEAL_CANDLES = 50;
 const AI_MAX_NO_PROGRESS_CYCLES = 3;
 const AI_NO_PROGRESS_RETRY_MS = 5000;
 const LATE_OPEN_WATCH_MS = 90000;
+// Longest time from the order click to the start of the expiry wait: first open-confirm
+// window 45 s + late-open watch + trade-count upload and bookkeeping.
+const ORDER_CONFIRM_BUDGET_MS = 45000 + LATE_OPEN_WATCH_MS + 25000;
 const MAX_UNCONFIRMED_ORDER_FAILURES = 3;
 const CANDLE_CACHE_KEY = 'avalisaCandleCache';
 const RUNTIME_SESSION_KEY = 'avalisaRuntimeSession';

@@ -747,6 +747,37 @@ function clearTradeLock() {
   state.tradeLockPhase = null;
   state.tradeLockSince = 0;
   state.isTradeOpen = false;
+  state.tradeResultDueAt = 0;
+}
+
+// Stop pressed during a trade waits for that trade's result before stopping. The watchdog
+// that ends a hung wait used to fire a fixed 60 s after Stop, so any trade with more than a
+// minute still to run (M3, M5, or Stop early in an M1 trade) was quarantined as "unresolved"
+// while it was simply still open: the result was never read and Start demanded a manual check
+// and reset the ladder. It now waits until the result is due (the trade cycle publishes that
+// in state.tradeResultDueAt) plus a grace period for the result resolver, and checks again
+// when it fires, because a late open confirmation moves the due time.
+const STOP_WATCHDOG_MIN_MS = 60000;
+const STOP_WATCHDOG_GRACE_MS = 120000;
+
+function stopWatchdogRemainingMs(now = Date.now()) {
+  const dueAt = Number(state.tradeResultDueAt) || 0;
+  return dueAt ? dueAt + STOP_WATCHDOG_GRACE_MS - now : 0;
+}
+
+function armStopWatchdog(generation, delayMs = Math.max(STOP_WATCHDOG_MIN_MS, stopWatchdogRemainingMs())) {
+  state.stopWatchdog = setTimeout(() => {
+    state.stopWatchdog = null;
+    if (generation !== state.cycleGeneration || !state.stopAfterTrade) return;
+    const remaining = stopWatchdogRemainingMs();
+    if (remaining > 0) { armStopWatchdog(generation, remaining); return; }
+    quarantineUnresolvedTrade('Stopped tracking: no result arrived in time.').catch(console.error);
+  }, delayMs);
+}
+
+function clearStopWatchdog() {
+  clearTimeout(state.stopWatchdog);
+  state.stopWatchdog = null;
 }
 
 // Quarantine keeps durable evidence while invalidating every outstanding continuation.
@@ -1187,6 +1218,7 @@ async function runTradeCycleUnsafe(generation) {
   const clickedAt = Date.now();
   if (typeof AvalisaTelemetry !== 'undefined') AvalisaTelemetry.event('order_attempt', null, { pair: executionAsset, amount: safeAmount });
   setTradeLock('order_pending');
+  state.tradeResultDueAt = Date.now() + ORDER_CONFIRM_BUDGET_MS + expiryMs + 3000;
   if (!await persistRuntimeSession('order_pending')) {
     await quarantineUnresolvedTrade('Recovery storage unavailable; no order was sent.');
     return;
@@ -1239,6 +1271,7 @@ async function runTradeCycleUnsafe(generation) {
   updateTradeCounter();
 
   updateStatus('running', `Trade open — waiting ${Math.round(expiryMs / 1000)}s for result…`);
+  state.tradeResultDueAt = Date.now() + expiryMs + 3000;
   await sleep(expiryMs + 3000);
 
   clearTimeout(tradeGuardTimeout);
@@ -1964,20 +1997,14 @@ function stopBot() {
   // Finish tracking an accepted/pending order before unlocking Start.
   if (state.tradeLock || state.isTradeOpen) {
     state.stopAfterTrade = true;
-    if (!state.stopWatchdog) {
-      const generation = state.cycleGeneration;
-      state.stopWatchdog = setTimeout(() => {
-        if (generation === state.cycleGeneration && state.stopAfterTrade) {
-          quarantineUnresolvedTrade('Stopped tracking after 60 seconds without a result.').catch(console.error);
-        }
-      }, 60000);
-    }
+    if (!state.stopWatchdog) armStopWatchdog(state.cycleGeneration);
     updateUI();
     updateStatus('running', 'Stopping — waiting for the current order to resolve');
     return;
   }
   if (typeof AvalisaTelemetry !== 'undefined') AvalisaTelemetry.session('session_stop');
   state.stopAfterTrade = false;
+  clearStopWatchdog();
   state.cycleGeneration++;           // invalidates any running cycle immediately
   state.running = false;
   state.stopRequested = true;

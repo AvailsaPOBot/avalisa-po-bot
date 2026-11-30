@@ -66,7 +66,7 @@ test('unknown never applies a result or releases into a next cycle',async()=>{
 });
 test('failed storage write prevents the actual click',async()=>{
  const h=harness(null);let clicks=0;
- Object.assign(h.ctx,{generation:0,direction:'call',
+ Object.assign(h.ctx,{generation:0,direction:'call',expiryMs:60000,ORDER_CONFIRM_BUDGET_MS:160000,
  persistRuntimeSession:async()=>false,clickCall:()=>{clicks++;},clickPut:()=>{clicks++;}});
  h.state.running=true;
  vm.runInContext('async function place(){'+section("  setTradeLock('order_pending');",'  // PO can delay')+'}',h.ctx);
