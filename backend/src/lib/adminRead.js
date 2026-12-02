@@ -30,10 +30,15 @@ function requireReadKey(req, res, next) {
 // null marks an affiliate or admin grant).
 const PAID_PLANS = [PLAN_IDS.BASIC, PLAN_IDS.PRO];
 
+// Funnel A event types counted in the admin read summary (next-step card and the
+// pricing/checkout beacons). Written only by routes/funnel.js, behind the
+// funnel_analytics_enabled AppConfig gate — counting here never writes.
+const FUNNEL_COUNT_TYPES = ['next_step_card_view', 'next_step_card_click', 'pricing_view', 'checkout_click'];
+
 // Everything the admin page shows that a check-in needs, and nothing it can change.
 async function buildAdminReadSummary(prisma, { now = new Date(), days = 30 } = {}) {
   const since = new Date(now.getTime() - days * 86400000);
-  const [claims, unmapped, escalations, paid, referrals, users] = await Promise.all([
+  const [claims, unmapped, escalations, paid, referrals, users, funnelRows] = await Promise.all([
     prisma.license.findMany({
       where: { claimStatus: 'pending' },
       include: { user: { select: { email: true } } },
@@ -61,10 +66,23 @@ async function buildAdminReadSummary(prisma, { now = new Date(), days = 30 } = {
       take: 200,
     }),
     prisma.user.count({ where: { createdAt: { gte: since } } }),
+    prisma.funnelEvent.findMany({
+      where: { type: { in: FUNNEL_COUNT_TYPES }, createdAt: { gte: since } },
+      select: { type: true, createdAt: true },
+    }),
   ]);
 
   const referralEvents = {};
   for (const r of referrals) referralEvents[r.event] = (referralEvents[r.event] || 0) + 1;
+
+  const funnelByDay = {};
+  const funnelTotals = {};
+  for (const e of funnelRows) {
+    const day = e.createdAt.toISOString().slice(0, 10);
+    const bucket = funnelByDay[day] || (funnelByDay[day] = {});
+    bucket[e.type] = (bucket[e.type] || 0) + 1;
+    funnelTotals[e.type] = (funnelTotals[e.type] || 0) + 1;
+  }
 
   return {
     generatedAt: now.toISOString(),
@@ -76,10 +94,13 @@ async function buildAdminReadSummary(prisma, { now = new Date(), days = 30 } = {
     supportEscalations: escalations.map(e => ({ at: e.createdAt, userId: e.userId, meta: e.meta })),
     paidLicensesChanged: paid.map(l => ({
       email: l.user?.email || null, plan: l.plan, expiresAt: l.expiresAt,
-      orderRef: l.lemonsqueezyOrderId ? l.lemonsqueezyOrderId.slice(0, 5) : null, updatedAt: l.updatedAt,
+      orderRef: l.lemonsqueezyOrderId ? l.lemonsqueezyOrderId.slice(0, 5) : null,
+      updatedAt: l.updatedAt, createdAt: l.createdAt,
     })),
     affiliateReferrals: { total: referrals.length, byEvent: referralEvents },
     newUsers: users,
+    funnelByDay,
+    funnelTotals,
   };
 }
 
