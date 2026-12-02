@@ -150,7 +150,7 @@ export default function Pricing() {
   const [paypalEnabled, setPaypalEnabled] = useState(false);
   const [paypalBusyPlan, setPaypalBusyPlan] = useState(null);
   const [selectedPlan, setSelectedPlan] = useState(null);
-  const [proBilling, setProBilling] = useState('one-time');
+  const [proBilling, setProBilling] = useState(() => (new URLSearchParams(location.search || '').get('billing') === 'monthly' ? 'monthly' : 'one-time'));
   const captureStarted = useRef(false);
   const pricingViewSent = useRef(false);
 

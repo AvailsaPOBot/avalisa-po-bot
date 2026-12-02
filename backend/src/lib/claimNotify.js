@@ -76,7 +76,7 @@ function notifyUserOfClaimOutcome(prisma, details = {}) {
     const notFound = !approved && normalizeClaimRejectionReason(reason) === CLAIM_REJECTION_REASONS.NOT_FOUND;
     const registerUrl = notFound ? await getRegisterUrl(prisma) : null;
     const text = approved
-      ? 'Your Pocket Option account is linked to Avalisa. You can now use your Pro access. Need help? Reply to avalisapobot@gmail.com.'
+      ? 'Your Pocket Option account is linked to Avalisa. You can now use your Pro access. Start on your Demo account first. When you are ready to trade real, fund your Pocket Option account through its own deposit screen, starting with the smallest amount it allows. Never deposit money you can\'t afford to lose. Need help? Reply to avalisapobot@gmail.com.'
       : notFound
         ? [
           `We checked your Pocket Option ID (${poUid}). It was not created through our sign-up link, so it can't unlock free Pro. Only a new Pocket Option account made from our link qualifies.`,
