@@ -1,6 +1,7 @@
 const express = require('express');
 const prisma = require('../lib/prisma');
 const { recordFunnelEvent } = require('../lib/funnel');
+const { optionalAuthMiddleware } = require('../middleware/auth');
 
 const router = express.Router();
 const CHECKOUT_PLANS = new Set(['basic', 'pro']);
@@ -8,6 +9,8 @@ const CHECKOUT_PLANS = new Set(['basic', 'pro']);
 // The site sends these beacons with navigator.sendBeacon (no-cors when there is no body),
 // so helmet's default Cross-Origin-Resource-Policy: same-origin makes the browser log
 // ERR_BLOCKED_BY_RESPONSE.NotSameOrigin. The event is already recorded; allow the response.
+// Signed-in callers now use fetch with a Bearer header (CORS mode), which is governed by
+// the CORS headers set in src/index.js, not by CORP.
 router.use((req, res, next) => {
   res.set('Cross-Origin-Resource-Policy', 'cross-origin');
   next();
@@ -44,11 +47,14 @@ router.post('/pricing-view', (req, res) => {
   return res.status(204).end();
 });
 
-// POST /api/funnel/next-step-view — public, asynchronous dashboard next-step card view signal.
-router.post('/next-step-view', (req, res) => {
-  // Do not read req.body here. This fixed event cannot become an arbitrary event writer.
+// POST /api/funnel/next-step-view — asynchronous dashboard next-step card view signal.
+// optionalAuthMiddleware (src/middleware/auth.js:38) attributes the event to the signed-in
+// user when a valid Bearer token rides along; anonymous or invalid tokens fall through as
+// userId null. Do not read req.body here. This fixed event cannot become an arbitrary
+// event writer. Analytics must never affect a visitor's request: always 204, never throw.
+router.post('/next-step-view', optionalAuthMiddleware, (req, res) => {
   try {
-    recordFunnelEvent(prisma, 'next_step_card_view');
+    recordFunnelEvent(prisma, 'next_step_card_view', { userId: req.userId || null });
   } catch (err) {
     // Intentionally ignored.
   }
@@ -56,11 +62,15 @@ router.post('/next-step-view', (req, res) => {
   return res.status(204).end();
 });
 
-// POST /api/funnel/next-step-click — public, asynchronous next-step card Pro CTA click signal.
-router.post('/next-step-click', (req, res) => {
-  // Do not read req.body here. The CTA is fixed server-side.
+// POST /api/funnel/next-step-click — asynchronous next-step card Pro CTA click signal.
+// Same attribution as next-step-view; the CTA itself stays fixed server-side.
+// Do not read req.body here. Always 204, never throw.
+router.post('/next-step-click', optionalAuthMiddleware, (req, res) => {
   try {
-    recordFunnelEvent(prisma, 'next_step_card_click', { meta: { cta: 'pro_monthly' } });
+    recordFunnelEvent(prisma, 'next_step_card_click', {
+      userId: req.userId || null,
+      meta: { cta: 'pro_monthly' },
+    });
   } catch (err) {
     // Intentionally ignored.
   }
