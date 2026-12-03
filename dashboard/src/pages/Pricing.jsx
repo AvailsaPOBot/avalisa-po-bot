@@ -311,7 +311,7 @@ export default function Pricing() {
               return (
                 <article
                   aria-current={current ? 'true' : undefined}
-                  className={`v3p-plan ${plan.featured ? 'is-featured' : ''} ${targeted ? 'is-targeted' : ''}`}
+                  className={`v3p-plan ${plan.featured ? 'is-featured' : ''} ${plan.id === 'pro' ? 'is-mobile-first' : ''} ${targeted ? 'is-targeted' : ''}`}
                   id={plan.id}
                   key={plan.id}
                 >

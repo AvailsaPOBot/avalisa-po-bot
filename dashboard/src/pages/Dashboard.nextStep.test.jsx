@@ -55,6 +55,8 @@ test('a Demo user who has traded sees the next step with the monthly checkout an
     'https://whop.com/checkout/plan_fOVwXMLBMl0g9/?email=demo%20user%40example.com',
   );
   expect(screen.getByRole('link', { name: 'Read the demo-to-real guide' })).toHaveAttribute('href', '/guide/pocket-option-demo-to-real-account.html');
+  // The next-step card's secondary link must match its $29/month primary: monthly billing.
+  expect(screen.getByRole('link', { name: 'See all plans' })).toHaveAttribute('href', '/pricing?billing=monthly');
   expect(card()).toHaveTextContent('renews every month until you cancel');
   expect(card()).toHaveTextContent("never deposit money you can't afford to lose");
 });

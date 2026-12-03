@@ -810,7 +810,7 @@ export default function Dashboard() {
           <div className="flex flex-wrap gap-3">
             <a href={appendCheckoutEmail(WHOP_PRO_MONTHLY_CHECKOUT_URL, user?.email)} target="_blank" rel="noreferrer" onClick={trackNextStepClick} className="btn-primary text-sm py-2 px-4">Get Pro — $29/month</a>
             <a href="/guide/pocket-option-demo-to-real-account.html" className="btn-outline text-sm py-2 px-4">Read the demo-to-real guide</a>
-            <Link to="/pricing" className="btn-outline text-sm py-2 px-4">See all plans</Link>
+            <Link to="/pricing?billing=monthly" className="btn-outline text-sm py-2 px-4">See all plans</Link>
             <button type="button" onClick={dismissNextStep} className="text-sm text-gray-400 underline">Not now</button>
           </div>
         </div>

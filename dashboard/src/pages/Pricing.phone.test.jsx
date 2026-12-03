@@ -68,3 +68,25 @@ test('the sticky FEATURE column shrinks to ~120px under 640px', () => {
   const css = fs.readFileSync(path.resolve(__dirname, '..', 'styles', 'pages-v3.css'), 'utf8');
   expect(css).toMatch(/@media \(max-width: 639px\)[^}]*\{[^}]*\.v3p-compare \.v3p-table th:first-child[^}]*width: 120px/s);
 });
+
+test('the Pro card carries the mobile-first class and the CSS reorders it first under 900px', () => {
+  mockViewport(false);
+  renderPricing();
+
+  // JSX side: only the Pro card is tagged for mobile-first ordering.
+  const pro = document.getElementById('pro');
+  expect(pro).not.toBeNull();
+  expect(pro.className).toMatch(/is-mobile-first/);
+  expect(pro.className).toMatch(/is-featured/);
+  expect(document.getElementById('demo').className).not.toMatch(/is-mobile-first/);
+  expect(document.getElementById('basic').className).not.toMatch(/is-mobile-first/);
+
+  // CSS side: the reorder rule exists and sits inside the <=900px media block.
+  const css = fs.readFileSync(path.resolve(__dirname, '..', 'styles', 'pages-v3.css'), 'utf8');
+  const mediaAt = css.indexOf('@media (max-width: 900px)');
+  const ruleAt = css.indexOf('.v3p-plan-grid > .is-mobile-first { order: -1; }');
+  expect(ruleAt).toBeGreaterThan(-1);
+  expect(ruleAt).toBeGreaterThan(mediaAt);
+  // Nothing may close the media block before the rule, i.e. the rule is inside it.
+  expect(css.slice(mediaAt, ruleAt)).not.toContain('}');
+});

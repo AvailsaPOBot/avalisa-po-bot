@@ -274,6 +274,8 @@
   .v3p-reg { grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); }
 }
 @media (max-width: 900px) {
+  /* Funnel A: the plan grid stacks to one column here, so lead with the featured Pro card. */
+  .v3p-plan-grid > .is-mobile-first { order: -1; }
   .v3p-split, .v3p-quick__grid, .v3p-licence__panel { grid-template-columns: minmax(0, 1fr); }
   .v3p-plan-grid { grid-template-columns: minmax(0, 1fr); max-width: 560px; }
   .v3p-head__grid { grid-template-columns: minmax(0, 1fr); }
