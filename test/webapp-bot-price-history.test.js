@@ -10,14 +10,14 @@ const root = path.resolve(__dirname, '..');
 const runtime = fs.readFileSync(path.join(root, 'mobile-proof/ios/AvalisaMobileProof/ProofRuntime.js'), 'utf8');
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 
-async function lateStart(strategy) {
+async function lateStart(strategy, license = { allowed: true, plan: 'lifetime' }) {
   const dom = new JSDOM('<!doctype html><html><head></head><body><div class="current-symbol">EUR/USD OTC</div><div>QT Demo USD 100.00</div></body></html>', {
     url: 'https://m.po.trade/en/cabinet/demo-quick-high-low/', runScripts: 'outside-only',
   });
   const win = dom.window;
   await new Promise(resolve => (win.document.readyState === 'complete' ? resolve() : win.addEventListener('load', resolve)));
   win.HTMLElement.prototype.getBoundingClientRect = () => ({ width: 100, height: 20, top: 0, left: 0, right: 100, bottom: 20 });
-  win.fetch = async () => new Response(JSON.stringify({ allowed: true, plan: 'lifetime' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  win.fetch = async () => new Response(JSON.stringify(license), { status: 200, headers: { 'Content-Type': 'application/json' } });
   win.TextDecoder = TextDecoder; win.AbortController = AbortController; win.ArrayBuffer = ArrayBuffer;
   const sent = [];
   class FakeSocket extends win.EventTarget { constructor() { super(); this.readyState = 1; } send(data) { sent.push(data); } }
@@ -90,5 +90,15 @@ test('waiting for history does not use up the skip streak', async () => {
     assert.equal(t.state.lastTradeStatus, 'loading price history (0/12)');
     assert.equal(t.state.aiSkipStreak, 0);
     t.proof.stopBot('test over');
+  } finally { t.win.close(); }
+});
+
+test('a free plan is told why at once, not shown a loading message', async () => {
+  const t = await lateStart('ai', { allowed: true, plan: 'free', tradesRemaining: 10 });
+  try {
+    t.state.demoMode = 'confirmed';
+    await t.proof.startBot();
+    assert.equal(t.state.botRunning, false);
+    assert.match(t.state.lastTradeStatus, /requires Basic or Pro/i);
   } finally { t.win.close(); }
 });

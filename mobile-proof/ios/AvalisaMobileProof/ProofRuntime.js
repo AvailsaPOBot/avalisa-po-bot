@@ -2165,9 +2165,19 @@
       stopBot(`blocked: account mode not confirmed (${state.demoMode})`);
       return;
     }
+    const needsHistory = state.settings.strategy === 'ai' && getBufferedCandles().length < requiredCandles();
+    // Plan first, so a blocked user hears that and not "loading". Once per wait, not every 2 s.
+    if (!needsHistory || !aiLoadingSince) {
+      const tradeAccess = await ensureTradeAccess();
+      if (generation !== botGeneration) return;
+      if (!tradeAccess) {
+        stopBot(`blocked: ${state.licenseReason || 'license check failed'}`);
+        return;
+      }
+    }
     // Waiting for price history is not "no signal": it must not use up the skip streak, or the
     // bot stops itself before it has ever looked at the chart.
-    if (state.settings.strategy === 'ai' && getBufferedCandles().length < requiredCandles()) {
+    if (needsHistory) {
       aiLoadingSince = aiLoadingSince || Date.now();
       if (Date.now() - aiLoadingSince > AI_HISTORY_MAX_WAIT_MS) {
         stopBot('stopped: Pocket Option sent no price history for this pair; pick another pair and press Start');
@@ -2179,12 +2189,6 @@
       return;
     }
     aiLoadingSince = null;
-    const tradeAccess = await ensureTradeAccess();
-    if (generation !== botGeneration) return;
-    if (!tradeAccess) {
-      stopBot(`blocked: ${state.licenseReason || 'license check failed'}`);
-      return;
-    }
     const payoutCheck = checkPayoutBeforeBotTrade();
     if (!payoutCheck.proceed) {
       if (payoutCheck.deferred) return;
