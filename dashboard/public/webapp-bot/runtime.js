@@ -67,7 +67,7 @@
     mobileAmountFallback: 'stop',
   };
   const state = {
-    version: '1.6-price-history',
+    version: '1.6.1-asset-ids',
     jwt: null,
     userId: null,
     userEmail: null,
@@ -493,9 +493,54 @@
     return rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && style.display !== 'none';
   }
 
+  // PO shows "Bitcoin OTC" but its price feed calls it "BTCUSD_otc", so the label rule below only
+  // works for currency pairs. Same answer as the extension (poDom.js): PO's favourites carry the
+  // id. The phone page may show no favourites, so the feed is the second source: once the label
+  // has been on screen a moment, the only asset still ticking is the one on the chart.
+  const LABEL_SETTLE_MS = 3000;
+  const assetIdByLabel = new Map();
+  const assetTickAt = {};
+  let assetIdsReadAt = 0;
+  let shownLabel = '';
+  let shownLabelSince = 0;
+
+  function plainAssetName(name) {
+    return String(name).replace(/\s+OTC$/i, '_otc').replace(/\//g, '').trim();
+  }
+
+  function isCurrencyId(id) {
+    return /^[A-Z]{6}(_otc)?$/.test(id);
+  }
+
+  function assetIdFromFavorites(label) {
+    const key = String(label).replace(/\s+/g, ' ').trim().toLowerCase();
+    if (!assetIdByLabel.has(key) && Date.now() - assetIdsReadAt > 2000) {
+      assetIdsReadAt = Date.now();
+      document.querySelectorAll('[class*="favorit"] [data-id], [class*="favorit"][data-id]').forEach(node => {
+        const id = String(node.getAttribute('data-id') || '').trim();
+        const shown = text(node.querySelector('[class*="label"], [class*="name"]')).replace(/\s+/g, ' ').trim().toLowerCase();
+        if (/[a-z]/i.test(id) && shown) assetIdByLabel.set(shown, id);
+      });
+    }
+    return assetIdByLabel.get(key) || null;
+  }
+
+  // For the chart's own label only.
+  function chartAssetId(label) {
+    const now = Date.now();
+    if (label !== shownLabel) { shownLabel = label; shownLabelSince = now; }
+    const name = normalizeAssetName(label);
+    if (isCurrencyId(name)) return name;
+    const settledAt = shownLabelSince + LABEL_SETTLE_MS;
+    const ticking = Object.keys(assetTickAt).filter(id => assetTickAt[id] > settledAt && now - assetTickAt[id] < 10000);
+    return ticking.length === 1 ? ticking[0] : name;
+  }
+
   function normalizeAssetName(name) {
     if (!name) return name;
-    return String(name).replace(/\s+OTC$/i, '_otc').replace(/\//g, '').trim();
+    const known = assetIdFromFavorites(name);
+    if (known) return known;
+    return plainAssetName(name);
   }
 
   function hasTradingMarkers() {
@@ -534,7 +579,7 @@
       : visiblePairSelectors;
     for (const selector of selectors) {
       const value = text(document.querySelector(selector));
-      if (/^[A-Z]{3}\/?[A-Z]{3}|OTC|USD|BTC|ETH|JPY|EUR/i.test(value)) return normalizeAssetName(value);
+      if (/^[A-Z]{3}\/?[A-Z]{3}|OTC|USD|BTC|ETH|JPY|EUR/i.test(value)) return chartAssetId(value);
     }
     const bodyText = text(document.body).match(/\b[A-Z]{3}\/[A-Z]{3}(?:\s+OTC)?\b/);
     return bodyText ? normalizeAssetName(bodyText[0]) : state.activePair;
@@ -1515,6 +1560,8 @@
   // answers (the extension uses the same one); it does not change the pair.
   function requestAiHistory() {
     if (state.settings.strategy !== 'ai' || !state.activePair || state.activePair === '-') return;
+    // Only ask with a real PO id. "Bitcoin_otc" is a label not resolved yet; PO ignores it.
+    if (!assetTickAt[state.activePair] && !isCurrencyId(state.activePair)) return;
     const key = `${state.activePair}:${AI_PERIOD_SEC}`;
     const now = Date.now();
     if (historySeededAt[key] && now - (candleSeenAt[key] || 0) < 2 * AI_PERIOD_SEC * 1000) return;
@@ -1531,6 +1578,7 @@
     if (!asset || timestamp == null || price == null) return;
     const assetKey = normalizeAssetName(asset);
     if (/^\d+$/.test(String(assetKey))) return;
+    assetTickAt[assetKey] = Date.now();
     const period = analysisPeriod(state.activePeriod || 60);
     const key = `${assetKey}:${period}`;
     const candleTime = Math.floor(Number(timestamp) / period) * period;

@@ -10,8 +10,8 @@ const root = path.resolve(__dirname, '..');
 const runtime = fs.readFileSync(path.join(root, 'mobile-proof/ios/AvalisaMobileProof/ProofRuntime.js'), 'utf8');
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 
-async function lateStart(strategy, license = { allowed: true, plan: 'lifetime' }) {
-  const dom = new JSDOM('<!doctype html><html><head></head><body><div class="current-symbol">EUR/USD OTC</div><div>QT Demo USD 100.00</div></body></html>', {
+async function lateStart(strategy, license = { allowed: true, plan: 'lifetime' }, chart = '<div class="current-symbol">EUR/USD OTC</div>') {
+  const dom = new JSDOM(`<!doctype html><html><head></head><body>${chart}<div>QT Demo USD 100.00</div></body></html>`, {
     url: 'https://m.po.trade/en/cabinet/demo-quick-high-low/', runScripts: 'outside-only',
   });
   const win = dom.window;
@@ -100,5 +100,39 @@ test('a free plan is told why at once, not shown a loading message', async () =>
     await t.proof.startBot();
     assert.equal(t.state.botRunning, false);
     assert.match(t.state.lastTradeStatus, /requires Basic or Pro/i);
+  } finally { t.win.close(); }
+});
+
+// Seen on a real iPhone, 23 Dec 2026: the chart said "Bitcoin OTC", the feed said BTCUSD_otc, and
+// the bot waited for history under the wrong name.
+test('a pair whose label is not its feed id gets its history, with no favourites on the page', async () => {
+  const t = await lateStart('ai', undefined, '<div class="current-symbol">Bitcoin OTC</div>');
+  const realNow = t.win.Date.now;
+  let ahead = 0;
+  t.win.Date.now = () => realNow() + ahead;
+  try {
+    t.socket.send('3');
+    t.proof.scan();
+    assert.equal(t.asks().length, 0, 'never asks with the label');
+    ahead = 4000;
+    await t.receive([['BTCUSD_otc', START + 630, 45421.5]]);
+    t.proof.scan();
+    assert.deepEqual(t.asks(), ['42["changeSymbol",{"asset":"BTCUSD_otc","period":30}]']);
+    await t.receive({ ...t.history(START, 630, 30), asset: 'BTCUSD_otc' });
+    t.proof.scan();
+    assert.equal(JSON.parse(t.proof.snapshot()).candleCount, 21, 'still there after a scan re-reads the label');
+  } finally { t.win.close(); }
+});
+
+test('the favourites bar gives the feed id at once; a pair just left is not mistaken for the new one', async () => {
+  const bar = '<div class="assets-favorites-item" data-id="BTCUSD_otc"><span class="assets-favorites-item__label">Bitcoin OTC</span></div>';
+  const t = await lateStart('ai', undefined, `<div class="current-symbol">Bitcoin OTC</div>${bar}`);
+  try {
+    t.proof.scan();
+    assert.equal(t.state.activePair, 'BTCUSD_otc');
+    await t.receive([['BTCUSD_otc', START, 45421.5]]);
+    t.win.document.querySelector('.current-symbol').textContent = 'Gold OTC';
+    t.proof.scan();
+    assert.notEqual(t.state.activePair, 'BTCUSD_otc');
   } finally { t.win.close(); }
 });
