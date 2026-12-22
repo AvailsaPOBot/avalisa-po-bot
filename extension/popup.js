@@ -6,7 +6,8 @@
  * visible the moment Pocket Option loads — Board decision 2026-08-17, on the
  * grounds that a toolbar popup is an extra click most users never discover.
  */
-const DASHBOARD_URL = 'https://avalisabot.vercel.app';
+// DASHBOARD_URL and AFFILIATE_LINK come from config.js, which popup.html loads first. Declaring
+// either again here is a SyntaxError that stops this whole file: every popup link stayed "#".
 
 document.getElementById('dashboard-link').href = DASHBOARD_URL;
 document.getElementById('site-link').href = DASHBOARD_URL;

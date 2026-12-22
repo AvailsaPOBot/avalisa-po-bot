@@ -2,6 +2,11 @@
   if (window.AvalisaProof && window.AvalisaProof.version) return;
 
   const MAX_CANDLES = 50;
+  // Candle period Avalisa Bot analyses on, same as the extension (AI_ANALYSIS_PERIOD_SEC).
+  // PO answers with about 10 minutes of raw ticks whatever period is asked for: ~21 candles at 30s.
+  const AI_PERIOD_SEC = 30;
+  const AI_HISTORY_RETRY_MS = 10000;
+  const AI_HISTORY_MAX_WAIT_MS = 7 * 60 * 1000;
   const BOT_STORAGE_KEY = 'avalisa.mobileProof.botState.v1';
   const AUTH_STORAGE_KEY = 'avalisa.webappBot.auth.v1';
   const DEVICE_STORAGE_KEY = 'avalisa.webappBot.deviceFingerprint.v1';
@@ -62,7 +67,7 @@
     mobileAmountFallback: 'stop',
   };
   const state = {
-    version: '1.5-expiry-confirmed',
+    version: '1.6-price-history',
     jwt: null,
     userId: null,
     userEmail: null,
@@ -128,6 +133,12 @@
   // part-way through when Stop was tapped can never place an order, even when Start follows
   // at once and botRunning is true again.
   let botGeneration = 0;
+  let marketWs = null;              // PO socket that last delivered prices
+  let historyAskedKey = null;
+  let historyAskedAt = 0;
+  let aiLoadingSince = null;
+  const historySeededAt = {};       // buffer key -> when PO's history last filled it
+  const candleSeenAt = {};          // buffer key -> when a price last reached it
   let latestTradeWs = null;
   let latestTradeSend = null;
 
@@ -1490,15 +1501,37 @@
   }
 
   function getBufferedCandles() {
-    if (!state.activePair || !state.activePeriod) return [];
-    return state.candleBuffer[`${state.activePair}:${state.activePeriod}`] || [];
+    const period = analysisPeriod(state.activePeriod);
+    if (!state.activePair || !period) return [];
+    return state.candleBuffer[`${state.activePair}:${period}`] || [];
+  }
+
+  function analysisPeriod(fallback) {
+    return state.settings.strategy === 'ai' ? AI_PERIOD_SEC : fallback;
+  }
+
+  // Opened from the bookmark, the bot starts after PO has already sent the chart's history,
+  // so it has to ask for it. "changeSymbol" for the pair already on screen is the request PO
+  // answers (the extension uses the same one); it does not change the pair.
+  function requestAiHistory() {
+    if (state.settings.strategy !== 'ai' || !state.activePair || state.activePair === '-') return;
+    const key = `${state.activePair}:${AI_PERIOD_SEC}`;
+    const now = Date.now();
+    if (historySeededAt[key] && now - (candleSeenAt[key] || 0) < 2 * AI_PERIOD_SEC * 1000) return;
+    if (!marketWs || marketWs.readyState !== 1) return;
+    if (historyAskedKey === key && now - historyAskedAt < AI_HISTORY_RETRY_MS) return;
+    historyAskedKey = key;
+    historyAskedAt = now;
+    try {
+      marketWs.send(`42${JSON.stringify(['changeSymbol', { asset: state.activePair, period: AI_PERIOD_SEC }])}`);
+    } catch (_) {}
   }
 
   function ingestTick(asset, timestamp, price) {
     if (!asset || timestamp == null || price == null) return;
     const assetKey = normalizeAssetName(asset);
     if (/^\d+$/.test(String(assetKey))) return;
-    const period = state.activePeriod || 60;
+    const period = analysisPeriod(state.activePeriod || 60);
     const key = `${assetKey}:${period}`;
     const candleTime = Math.floor(Number(timestamp) / period) * period;
     if (!Number.isFinite(candleTime) || !Number.isFinite(Number(price))) return;
@@ -1513,6 +1546,7 @@
       buf.push({ time: candleTime, open: Number(price), high: Number(price), low: Number(price), close: Number(price) });
       if (buf.length > MAX_CANDLES) buf.shift();
     }
+    candleSeenAt[key] = Date.now();
     state.activePair = assetKey;
     state.activePeriod = period;
   }
@@ -1520,7 +1554,8 @@
   function seedHistory(payload) {
     if (!payload || !Array.isArray(payload.history)) return;
     const asset = normalizeAssetName(payload.asset || inferPair());
-    const period = parseInt(payload.period, 10) || state.activePeriod || 60;
+    // The history is raw ticks, so it can be grouped at any period.
+    const period = analysisPeriod(parseInt(payload.period, 10) || state.activePeriod || 60);
     const byTime = new Map();
     payload.history.forEach(item => {
       if (!Array.isArray(item) || item.length < 2) return;
@@ -1541,7 +1576,13 @@
     const key = `${asset}:${period}`;
     state.activePair = asset;
     state.activePeriod = period;
-    state.candleBuffer[key] = Array.from(byTime.values()).sort((a, b) => a.time - b.time).slice(-MAX_CANDLES);
+    const fresh = Array.from(byTime.values()).sort((a, b) => a.time - b.time);
+    // Keep older candles that join up with this history, so a repeat never shortens the buffer.
+    const old = state.candleBuffer[key] || [];
+    const joins = fresh.length && old.some(c => c.time >= fresh[0].time - period);
+    const older = joins ? old.filter(c => c.time < fresh[0].time) : [];
+    state.candleBuffer[key] = older.concat(fresh).slice(-MAX_CANDLES);
+    if (fresh.length) historySeededAt[key] = candleSeenAt[key] = Date.now();
     state.historySeen = true;
   }
 
@@ -1584,6 +1625,7 @@
     state.hasPutButton = inferTradeButtonReady('put');
     updateLayoutHealth();
     updateVisibleBotBadge();
+    requestAiHistory();
     post();
     return statusPayload();
   }
@@ -2123,6 +2165,20 @@
       stopBot(`blocked: account mode not confirmed (${state.demoMode})`);
       return;
     }
+    // Waiting for price history is not "no signal": it must not use up the skip streak, or the
+    // bot stops itself before it has ever looked at the chart.
+    if (state.settings.strategy === 'ai' && getBufferedCandles().length < requiredCandles()) {
+      aiLoadingSince = aiLoadingSince || Date.now();
+      if (Date.now() - aiLoadingSince > AI_HISTORY_MAX_WAIT_MS) {
+        stopBot('stopped: Pocket Option sent no price history for this pair; pick another pair and press Start');
+        return;
+      }
+      state.lastTradeStatus = `loading price history (${getBufferedCandles().length}/${requiredCandles()})`;
+      post();
+      botTimer = window.setTimeout(scheduleRunBotTrade, 2000);
+      return;
+    }
+    aiLoadingSince = null;
     const tradeAccess = await ensureTradeAccess();
     if (generation !== botGeneration) return;
     if (!tradeAccess) {
@@ -2220,6 +2276,7 @@
     state.martingaleStep = 0;
     state.nextAmount = Math.max(1, Number(state.settings.startAmount) || 1);
     state.tradesCount = 0;
+    aiLoadingSince = null;
     state.aiSkipStreak = 0;
     state.unknownResultStreak = 0;
     state.confirmedExpirySeconds = null;
@@ -2310,6 +2367,7 @@
           try {
             const parsed = JSON.parse(text);
             if (Array.isArray(parsed)) {
+              marketWs = ws;
               parsed.forEach(tick => Array.isArray(tick) && tick.length >= 3 && ingestTick(tick[0], tick[1], tick[2]));
               state.tickSeen = true;
             } else {
@@ -2323,6 +2381,7 @@
           const textData = new TextDecoder().decode(event.data);
           const parsed = JSON.parse(textData);
           if (Array.isArray(parsed)) {
+            marketWs = ws;
             parsed.forEach(tick => Array.isArray(tick) && tick.length >= 3 && ingestTick(tick[0], tick[1], tick[2]));
             state.tickSeen = true;
           } else {
