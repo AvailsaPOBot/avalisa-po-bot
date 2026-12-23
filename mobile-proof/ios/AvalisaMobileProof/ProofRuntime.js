@@ -67,7 +67,7 @@
     mobileAmountFallback: 'stop',
   };
   const state = {
-    version: '1.6.2-stake-settles',
+    version: '1.6.3-amount-control',
     jwt: null,
     userId: null,
     userEmail: null,
@@ -1158,6 +1158,14 @@
   }
 
   function findAmountInput() {
+    // PO's own amount block decides: with a box inside (desktop layout) use that box; without one
+    // (phone layout) it is a keypad, and any other box on the page is not the amount. Signed-in
+    // pages also carry deposit and chat boxes, and "$1" typed there looked like success.
+    const block = Array.from(document.querySelectorAll('.block--bet-amount')).find(visible);
+    if (block) {
+      const own = block.querySelector('input');
+      return own && visible(own) ? own : null;
+    }
     const visibleSelectors = [
       '.block--bet-amount .value__val input',
       '.value__val input',
@@ -1396,7 +1404,9 @@
       return visibleAmountMatches(safeAmount);
     }
 
-    const openedInput = Array.from(document.querySelectorAll('input, [contenteditable="true"]'))
+    // Guessing at another box is only for a page without PO's amount block (see findAmountInput).
+    const hasAmountBlock = Array.from(document.querySelectorAll('.block--bet-amount')).some(visible);
+    const openedInput = hasAmountBlock ? null : Array.from(document.querySelectorAll('input, [contenteditable="true"]'))
       .find(el => visible(el) && (el.matches('input') || el.isContentEditable));
     if (openedInput) {
       if (openedInput.matches('input')) {
@@ -1950,7 +1960,7 @@
         state.lastTradeStatus = `mobile amount fallback: could not set $${safeAmount}; using visible $1`;
         executedAmount = 1;
       } else {
-        state.lastTradeStatus = `blocked: amount input missing and page amount is not visibly $${safeAmount}`;
+        state.lastTradeStatus = `blocked: could not set $${safeAmount} on Pocket Option, which shows $${findAmountInput()?.value ?? readAmountFieldValue() ?? '?'}; no trade placed`;
         post();
         return false;
       }
@@ -2312,7 +2322,8 @@
     const clicked = placeDemoTrade(direction, amount, { allowProofMartingale: true, botInternal: true });
     if (!clicked) {
       state.botInTrade = false;
-      stopBot(expiryChangedReason() || 'stopped: trade click blocked');
+      const why = String(state.lastTradeStatus || '');
+      stopBot(expiryChangedReason() || (/^blocked: /.test(why) ? why.replace('blocked', 'stopped') : 'stopped: trade click blocked'));
       return;
     }
     const executedAmount = Number(state.lastPlacedAmount) || amount;

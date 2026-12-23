@@ -75,3 +75,17 @@ test('PO already shows the right amount: it is left alone', async () => {
     assert.deepEqual(t.orders.map(Number), [2.2]);
   } finally { t.win.close(); }
 });
+
+test('phone layout: a deposit box elsewhere on the page is never taken for the amount', async () => {
+  const t = await page(() => false);
+  try {
+    t.win.document.querySelector('.value__val').textContent = '2.2';
+    t.win.document.body.insertAdjacentHTML('beforeend', '<div class="js-amount-block"><input type="text" value="10"></div>');
+    const deposit = t.win.document.querySelector('.js-amount-block input');
+    const { ready, placed } = await t.order(1);
+    assert.equal(deposit.value, '10', 'the deposit box is untouched');
+    assert.equal(ready, false);
+    assert.equal(placed, false);
+    assert.deepEqual(t.orders, []);
+  } finally { t.win.close(); }
+});
