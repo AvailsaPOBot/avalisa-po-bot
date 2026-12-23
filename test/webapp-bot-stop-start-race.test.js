@@ -668,8 +668,7 @@ test('18. the expiry cannot be read at the click: zero orders and the bot stops 
   } finally { close(ctx); }
 });
 
-// Test 19 uses $2, so the runtime sends the order as a socket frame (the direct-socket path) built
-// from a captured order frame, before any of placeDemoTrade's taps. Orders are counted as frames.
+// Test 19 uses $2 with a captured order frame on hand: the route that used to replay that frame. Orders are counted as frames.
 // `unreadable` (test 22): at the first key tap PO's expiry block goes away and the saved duration
 // is unparsable, as in test 18.
 async function directSocketRun({ changeExpiry, unreadable = false }) {
@@ -707,7 +706,7 @@ async function directSocketRun({ changeExpiry, unreadable = false }) {
   return { ctx, frames: sent.slice(before), pad, rewritten };
 }
 
-test('19. direct-socket order ($2): an expiry change while the amount is typed sends no frame; untouched, exactly one frame for $2', async () => {
+test('19. direct-socket order ($2): an expiry change while the amount is typed sends no frame; untouched, exactly one button order for $2', async () => {
   // (a) The expiry changes to 1m while the amount is typed.
   let run = await directSocketRun({ changeExpiry: true });
   try {
@@ -724,10 +723,10 @@ test('19. direct-socket order ($2): an expiry change while the amount is typed s
   run = await directSocketRun({ changeExpiry: false });
   try {
     const { ctx, frames } = run;
-    assert.equal(frames.length, 1, `order frames sent: ${frames.join(' ')}`);
-    const order = JSON.parse(frames[0].replace(/^\d*42/, ''))[1];
-    assert.equal(order.amount, 2);
-    assert.equal(ctx.orders.length, 0, `button orders: ${ctx.orders.length}`);
+    // Since 23 Dec 2026 a page that shows $2 gets its own button pressed, not a replayed frame.
+    assert.equal(ctx.orders.length, 1, `button orders: ${ctx.orders.length}`);
+    assert.equal(ctx.state.lastPlacedAmount, 2);
+    assert.equal(frames.length, 0, `order frames sent: ${frames.join(' ')}`);
     assert.equal(ctx.state.botRunning, true);
   } finally { close(run.ctx); }
 });

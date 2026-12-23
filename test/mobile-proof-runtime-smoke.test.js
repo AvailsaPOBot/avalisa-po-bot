@@ -60,7 +60,7 @@ const runtime = fs.readFileSync(path.join(root, 'mobile-proof/ios/AvalisaMobileP
 dom.window.eval(`${runtime}\n//# sourceURL=ProofRuntime.js`);
 
 const proof = dom.window.AvalisaProof;
-assert.equal(proof.version, '1.6.3-amount-control');
+assert.equal(proof.version, '1.6.4-real-button');
 
 (async () => {
 let snapshot = JSON.parse(proof.snapshot());

@@ -32,6 +32,8 @@ async function page(revert) {
   });
   const orders = [];
   win.document.querySelectorAll('.btn').forEach(b => b.addEventListener('click', () => orders.push(accepted)));
+  const sent = [];
+  win.WebSocket = class { constructor() { this.readyState = 1; } send(data) { sent.push(data); } addEventListener() {} };
   win.eval(`${runtime}\n//# sourceURL=ProofRuntime.js`);
   const proof = win.AvalisaProof;
   proof.debug.state.demoMode = 'confirmed';
@@ -42,7 +44,7 @@ async function page(revert) {
       : null;
     return { ready, placed };
   };
-  return { win, proof, input, orders, order };
+  return { win, proof, input, orders, order, sent };
 }
 
 test('PO drops the first write: the bot writes again and orders the right stake', async () => {
@@ -87,5 +89,20 @@ test('phone layout: a deposit box elsewhere on the page is never taken for the a
     assert.equal(ready, false);
     assert.equal(placed, false);
     assert.deepEqual(t.orders, []);
+  } finally { t.win.close(); }
+});
+
+// Same iPhone session: the $1 order opened, then the $2 step was replayed as a socket message that
+// PO ignored. The bot sat on "waiting trade-open confirmation $2" and stopped after one loss.
+test('a recovery step above $1 presses the real button, never a replayed socket order', async () => {
+  const t = await page(() => false);
+  try {
+    new t.win.WebSocket('wss://po.invalid').send('42["openOrder",{"asset":"BTCUSD_otc","amount":1,"action":"call","isDemo":1,"time":60}]');
+    t.sent.length = 0;
+    const { ready, placed } = await t.order(2);
+    assert.equal(ready, true);
+    assert.equal(placed, true);
+    assert.deepEqual(t.orders.map(Number), [2]);
+    assert.deepEqual(t.sent, []);
   } finally { t.win.close(); }
 });

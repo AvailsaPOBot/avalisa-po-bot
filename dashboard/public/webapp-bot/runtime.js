@@ -67,7 +67,7 @@
     mobileAmountFallback: 'stop',
   };
   const state = {
-    version: '1.6.3-amount-control',
+    version: '1.6.4-real-button',
     jwt: null,
     userId: null,
     userEmail: null,
@@ -1933,7 +1933,11 @@
       return false;
     }
 
-    if (options.allowProofMartingale && options.botInternal && safeAmount > 1 && sendDirectDemoTrade(direction, safeAmount)) {
+    // Press PO's own button whenever PO shows the amount. The replayed socket order is only for a
+    // page with no amount box that also refused the keypad: on a signed-in iPhone (23 Dec 2026) PO
+    // ignored it, so every step above $1 hung for 45 s and the ladder stopped after one loss.
+    if (options.allowProofMartingale && options.botInternal && safeAmount > 1
+        && !findAmountInput() && !visibleAmountMatches(safeAmount) && sendDirectDemoTrade(direction, safeAmount)) {
       state.lastTradeStatus = `${accountModeLabel()} direct ${String(direction).toUpperCase()} sent for $${safeAmount.toFixed(2)}`;
       state.lastPlacedAmount = safeAmount;
       post();
