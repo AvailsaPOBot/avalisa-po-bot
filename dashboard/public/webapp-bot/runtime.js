@@ -67,7 +67,7 @@
     mobileAmountFallback: 'stop',
   };
   const state = {
-    version: '1.6.1-asset-ids',
+    version: '1.6.2-stake-settles',
     jwt: null,
     userId: null,
     userEmail: null,
@@ -1344,7 +1344,7 @@
   async function prepareAmountAsync(amount) {
     const safeAmount = Number(amount);
     if (!Number.isFinite(safeAmount) || safeAmount < 1) return false;
-    if (findAmountInput()) return true;
+    if (findAmountInput()) return settleAmountInput(safeAmount);
     if (visibleAmountMatches(safeAmount)) return true;
     const target = amountValueElement();
     if (!target) return false;
@@ -1354,6 +1354,22 @@
     try { await typeAmountOnKeypadAsync(safeAmount); } finally { closeAmountKeypad(); }
     for (let i = 0; i < 10 && amountKeypadKeys().count; i += 1) await sleep(100);
     return visibleAmountMatches(safeAmount);
+  }
+
+  // Signed-in page: a real amount box. On a real iPhone (23 Dec 2026) PO put its old $2.20 back
+  // just after the bot wrote $1, and the order went out at $2.20. So write, let PO settle, read.
+  async function settleAmountInput(safeAmount) {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const input = findAmountInput();
+      if (!input) return false;
+      if (!visibleAmountMatches(safeAmount)) {
+        setNativeValue(input, String(safeAmount));
+        input.blur?.();
+      }
+      await sleep(400);
+      if (visibleAmountMatches(safeAmount)) return true;
+    }
+    return false;
   }
 
   function setAmountValue(amount) {
@@ -1923,7 +1939,12 @@
       post();
       return false;
     }
-    if (!setAmountValue(safeAmount) && !visibleAmountMatches(safeAmount)) {
+    // The bot's own orders already wrote and settled PO's amount box (settleAmountInput). Writing
+    // it again here, in the same moment as the click, is what let a stale amount through.
+    const amountReady = options.botInternal && findAmountInput()
+      ? visibleAmountMatches(safeAmount)
+      : (setAmountValue(safeAmount) || visibleAmountMatches(safeAmount));
+    if (!amountReady) {
       state.lastAmountDebug = `amount setter failed for $${safeAmount}; visible ${text(document.body).match(/Amount\\s+\\d+(?:[.,]\\d+)?/)?.[0] || 'unknown'}`;
       if (options.allowProofMartingale && state.settings.mobileAmountFallback === 'hold-start' && visibleAmountIsOne()) {
         state.lastTradeStatus = `mobile amount fallback: could not set $${safeAmount}; using visible $1`;
@@ -2515,6 +2536,7 @@
       inferBalanceAndMode,
       setAmountValue,
       prepareAmountAsync,
+      placeDemoTrade,
       visibleAmountMatches,
     },
   };
