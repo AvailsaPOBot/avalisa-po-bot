@@ -558,8 +558,16 @@ var AvalisaRunSummary = (function () {
     $('.trades').textContent = 'Trades this session: ' + (s.tradesCount || 0);
 
     renderCost(s.balance);
-    AvalisaRunSummary.paint($('.run-summary'), s.botRunning ? null
+    var sumBox = $('.run-summary'), wasHidden = sumBox.hidden;
+    AvalisaRunSummary.paint(sumBox, s.botRunning ? null
       : AvalisaRunSummary.summary(s.runTotals, s.runTotals ? s.tradesCount : 0, s.runTotals && s.runTotals.account));
+    if (wasHidden && !sumBox.hidden) {
+      // Just stopped: the panel is unfolding, so wait for it and bring the summary into view.
+      window.setTimeout(function () {
+        var body = $('.body'), below = sumBox.getBoundingClientRect().bottom + 12 - body.getBoundingClientRect().bottom;
+        if (below > 0) body.scrollTop += below;
+      }, 450);
+    }
 
     // After a network failure the button becomes Retry, which re-checks the plan only.
     $('.start').disabled = s.botRunning || checking || (offline ? false : !s.licenseAllowed || !(s.demoMode === 'confirmed' || s.demoMode === 'real'));

@@ -1428,6 +1428,7 @@ function applyMartingaleLogic(result) {
 // never stop one. The maths is in runSummary.js.
 const RUN_TOTALS_KEY = 'avalisaRunTotals';
 const RUN_TOTALS_MAX_AGE_MS = 30 * 60 * 1000;
+let revealRunSummary = false; // true from Start until the summary has been brought into view once
 
 function readVisibleBalance() {
   const demo = isDemoMode();
@@ -1464,6 +1465,12 @@ function renderRunSummary() {
     }
     AvalisaRunSummary.paint(box, state.running || !totals ? null
       : AvalisaRunSummary.summary(totals, totals.opened, totals.account));
+    if (!box.hidden && revealRunSummary) {
+      revealRunSummary = false;
+      const panel = document.getElementById('avalisa-panel');
+      const below = box.getBoundingClientRect().bottom + 12 - panel.getBoundingClientRect().bottom;
+      if (below > 0) panel.scrollTop += below;
+    }
   } catch (err) { debugLog('[Avalisa] session summary:', err); }
 }
 
@@ -1474,6 +1481,7 @@ function saveRunTotals() {
 function beginRunTotals() {
   try {
     state.runTotals = { base: state.tradesCount, opened: 0, account: isDemoMode() ? 'Demo' : 'Real' };
+    revealRunSummary = true;
     saveRunTotals();
   } catch (_) { state.runTotals = null; }
 }

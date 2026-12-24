@@ -206,6 +206,9 @@ function getOverlayCSS() {
       background: #1a1a2e; border: 1px solid #2d2d5b; border-radius: 12px;
       padding: 16px; width: 280px; box-shadow: 0 8px 32px rgba(0,0,0,0.5);
       color: #e2e8f0;
+      /* Taller than a small laptop's window: scroll inside instead of running off the screen. */
+      max-height: calc(100vh - 100px); overflow-y: auto;
+      overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #2d2d5b transparent;
     }
     .av-header {
       display: flex; justify-content: space-between; align-items: center;
