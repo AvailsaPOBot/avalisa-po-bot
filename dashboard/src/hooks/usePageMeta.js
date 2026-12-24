@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
+import { SITE_ORIGIN } from '../lib/site';
 
-export const SITE_ORIGIN = 'https://avalisabot.vercel.app';
+export { SITE_ORIGIN };
 
 // The description index.html ships with, captured once so title-only routes can put it back.
 let defaultDescription = null;

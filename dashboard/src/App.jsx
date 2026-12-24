@@ -26,7 +26,7 @@ const Admin = lazy(() => import('./pages/Admin'));
 
 function AppShell() {
   const location = useLocation();
-  const isLanding = location.pathname === '/';
+  const isLanding = location.pathname === '/' || location.pathname.startsWith('/run/');
 
   // Cross-page hash links (e.g. "Webapp Bot" -> /#webapp from /register) load the
   // landing route but React Router does not scroll to the anchor, so the visitor lands
@@ -64,6 +64,8 @@ function AppShell() {
       <Suspense fallback={<div className="route-loading" role="status">Loading…</div>}>
       <Routes>
         <Route path="/" element={<Landing />} />
+        {/* A run someone sent: the home page, set to the same prices and settings. */}
+        <Route path="/run/:code" element={<Landing />} />
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
         <Route path="/forgot-password" element={<ForgotPassword />} />

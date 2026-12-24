@@ -78,4 +78,26 @@ router.post('/next-step-click', optionalAuthMiddleware, (req, res) => {
   return res.status(204).end();
 });
 
+// POST /api/funnel/play-* — the playable home page: a run started, finished, sent to a friend,
+// opened from a sent link, and the click through to the free Demo. Fixed names only; do not
+// read req.body here. Always 204, never throw.
+const PLAY_EVENTS = {
+  start: 'play_start',
+  finish: 'play_finish',
+  send: 'play_send',
+  open: 'play_open',
+  demo: 'play_demo_click',
+};
+for (const [name, type] of Object.entries(PLAY_EVENTS)) {
+  router.post(`/play-${name}`, optionalAuthMiddleware, (req, res) => {
+    try {
+      recordFunnelEvent(prisma, type, { userId: req.userId || null });
+    } catch (err) {
+      // Intentionally ignored.
+    }
+
+    return res.status(204).end();
+  });
+}
+
 module.exports = router;

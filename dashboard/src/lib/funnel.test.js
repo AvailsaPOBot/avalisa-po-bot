@@ -9,7 +9,7 @@
 // the server will reject; the lib forwards whatever 'jwt' holds and never throws.
 
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { trackNextStepClick, trackNextStepView } from './funnel';
+import { trackNextStepClick, trackNextStepView, trackPlay } from './funnel';
 
 function setToken(token) {
   if (token === null) window.localStorage.removeItem('jwt');
@@ -83,4 +83,15 @@ test('a token the server will reject (invalid) is still forwarded; the lib never
 
   expect(fetchMock).toHaveBeenCalledTimes(1);
   expect(fetchMock.mock.calls[0][1].headers).toEqual({ Authorization: 'Bearer not.a.jwt' });
+});
+
+test('play signals are sent from the live site only, so previews never add to the numbers', () => {
+  setToken(null);
+  trackPlay('start');
+  expect(beaconMock).not.toHaveBeenCalled();
+
+  vi.stubGlobal('location', { origin: 'https://avalisabot.vercel.app' });
+  trackPlay('start');
+  expect(beaconMock).toHaveBeenCalledTimes(1);
+  expect(beaconMock.mock.calls[0][0].endsWith('/api/funnel/play-start')).toBe(true);
 });

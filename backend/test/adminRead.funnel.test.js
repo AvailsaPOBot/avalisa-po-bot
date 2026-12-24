@@ -3,7 +3,10 @@ const assert = require('node:assert/strict');
 
 const { buildAdminReadSummary } = require('../src/lib/adminRead');
 
-const FUNNEL_TYPES = ['next_step_card_view', 'next_step_card_click', 'pricing_view', 'checkout_click'];
+const FUNNEL_TYPES = [
+  'next_step_card_view', 'next_step_card_click', 'pricing_view', 'checkout_click',
+  'play_start', 'play_finish', 'play_send', 'play_open', 'play_demo_click',
+];
 
 function mockPrisma() {
   const calls = [];
@@ -52,7 +55,7 @@ test('funnel counts: rows bucketed by UTC day and totalled per type', async () =
   });
 });
 
-test('funnel counts: asks only for the four funnel types since the window start', async () => {
+test('funnel counts: asks only for the known funnel types since the window start', async () => {
   const prisma = mockPrisma();
   await buildAdminReadSummary(prisma, { now: new Date('2026-11-17T12:00:00Z'), days: 30 });
   const funnelCalls = prisma.calls.filter(a => a.where && a.where.type && a.where.type.in);

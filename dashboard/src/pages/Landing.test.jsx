@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import Landing from './Landing';
 import { AFFILIATE_LINK } from '../lib/affiliate';
@@ -16,17 +16,16 @@ describe('homepage landing', () => {
 
   test('renders the hero heading and both hero calls to action', () => {
     renderLanding();
-    expect(screen.getByRole('heading', { level: 1, name: /set your rules\. let avalisa run the steps\./i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: /press start and watch me trade\./i })).toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: /start 10 free demo trades/i }).every((link) => link.getAttribute('href') === '/register')).toBe(true);
-    expect(screen.getAllByRole('link', { name: /see how it works/i })[0]).toHaveAttribute('href', '#how');
-    expect(screen.getByRole('link', { name: /compare pro options/i })).toHaveAttribute('href', '/pricing#pro');
+    expect(screen.getByRole('link', { name: 'View Pro' })).toHaveAttribute('href', '/pricing#pro');
   });
 
-  test('shows the hero mascot and every section', () => {
+  test('shows the mascot, the real Pocket Option page and every section', () => {
     renderLanding();
-    expect(screen.getAllByRole('img', { name: /avalisa, the avalisa po bot mascot/i }).length).toBe(2);
+    expect(screen.getByRole('img', { name: /avalisa, the avalisa po bot mascot/i })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'The Pocket Option demo page' })).toBeInTheDocument();
     ['top', 'how', 'how-it-works', 'controls', 'phone', 'pricing', 'trust', 'faq'].forEach((id) => expect(document.getElementById(id)).toBeInTheDocument());
-    expect(screen.getByText('Try the controls')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /open the setup guide/i })).toHaveAttribute('href', '/guide');
     expect(screen.getAllByRole('link', { name: /open phone setup/i }).every((link) => link.getAttribute('href') === '/webapp')).toBe(true);
   });
@@ -55,14 +54,9 @@ describe('homepage landing', () => {
     expect(text).not.toMatch(/\bv\d+(\.\d+)*\b|version \d/i);
   });
 
-  test('updates the step exposure calculator from its visible controls', () => {
+  test('says it is an independent tool', () => {
     renderLanding();
-    expect(screen.getByText('Maximum cycle exposure: $150 · 15× base stake')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Martingale recovery steps'), { target: { value: '2' } });
-    expect(screen.getByText('Steps 2 means 3 trades in a cycle')).toBeInTheDocument();
-    expect(screen.getByText('Maximum cycle exposure: $70 · 7× base stake')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /stop bot/i }));
-    expect(screen.getByRole('status')).toHaveTextContent('Stopped by you');
+    expect(document.body.textContent).toMatch(/independent tool, not made by Pocket Option/);
   });
 
   test('keeps the sticky CTA lift for the floating chat button', () => {

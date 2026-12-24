@@ -30,10 +30,13 @@ function requireReadKey(req, res, next) {
 // null marks an affiliate or admin grant).
 const PAID_PLANS = [PLAN_IDS.BASIC, PLAN_IDS.PRO];
 
-// Funnel A event types counted in the admin read summary (next-step card and the
-// pricing/checkout beacons). Written only by routes/funnel.js, behind the
+// Funnel A event types counted in the admin read summary (next-step card, the
+// pricing/checkout beacons and the playable home page). Written only by routes/funnel.js, behind the
 // funnel_analytics_enabled AppConfig gate — counting here never writes.
-const FUNNEL_COUNT_TYPES = ['next_step_card_view', 'next_step_card_click', 'pricing_view', 'checkout_click'];
+const FUNNEL_COUNT_TYPES = [
+  'next_step_card_view', 'next_step_card_click', 'pricing_view', 'checkout_click',
+  'play_start', 'play_finish', 'play_send', 'play_open', 'play_demo_click',
+];
 
 // Everything the admin page shows that a check-in needs, and nothing it can change.
 async function buildAdminReadSummary(prisma, { now = new Date(), days = 30 } = {}) {

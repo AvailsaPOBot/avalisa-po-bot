@@ -22,7 +22,7 @@ function scrollDown() {
 }
 
 const renderLanding = () => render(<MemoryRouter><Landing /></MemoryRouter>);
-const hero = () => document.querySelector('.v3-hero__copy');
+const hero = () => document.getElementById('top').querySelector('.hero-main');
 
 afterEach(() => {
   window.matchMedia = REAL_MATCH_MEDIA;
@@ -34,16 +34,11 @@ afterEach(() => {
 describe('homepage on a phone', () => {
   beforeEach(() => mockViewport(true));
 
-  test('hero primary CTA goes to /webapp with the phone label and sub-line, risk line stays below', () => {
+  test('hero CTA goes to /webapp with the phone label, and the sub-line and risk line are in the hero', () => {
     renderLanding();
-    const cta = within(hero()).getByRole('link', { name: 'Start on this phone' });
-    expect(cta).toHaveAttribute('href', '/webapp');
-    expect(within(hero()).queryByRole('link', { name: /start 10 free demo trades/i })).toBeNull();
-
-    const sub = within(hero()).getByText('10 free Demo trades in Safari or Chrome. No app to install.');
-    const risk = within(hero()).getByText('Trading involves risk. Start on a demo account.');
-    expect(cta.compareDocumentPosition(sub) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(sub.compareDocumentPosition(risk) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(hero()).getByRole('link', { name: 'Start on this phone' })).toHaveAttribute('href', '/webapp');
+    expect(within(hero().querySelector('.lead')).queryByRole('link', { name: /start 10 free demo trades/i })).toBeNull();
+    expect(within(hero()).getByText('10 free Demo trades in Safari or Chrome. No app to install. Trading involves risk. Start on a demo account.')).toBeInTheDocument();
   });
 
   test('sticky bar CTA is "Phone setup" -> /webapp', () => {
@@ -80,7 +75,8 @@ describe('homepage on desktop', () => {
 
   test('hero stays "Start 10 free Demo trades" -> /register, with no phone pill or sub-line', () => {
     renderLanding();
-    expect(within(hero()).getByRole('link', { name: /start 10 free demo trades/i })).toHaveAttribute('href', '/register');
+    within(hero()).getAllByRole('link', { name: /start 10 free demo trades/i }).forEach((link) => expect(link).toHaveAttribute('href', '/register'));
+    expect(within(hero()).getByText('Trading involves risk. Start on a demo account.')).toBeInTheDocument();
     expect(screen.queryByText('Start on this phone')).toBeNull();
     expect(screen.queryByText(/No app to install\./)).toBeNull();
     expect(document.querySelector('a.site-nav__phone')).toBeNull();

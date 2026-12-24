@@ -1,3 +1,5 @@
+import { SITE_ORIGIN } from './site';
+
 const API_BASE = import.meta.env.REACT_APP_API_URL || 'https://avalisa-backend.onrender.com';
 
 // Same token source every other dashboard API call uses: the axios interceptor in
@@ -50,4 +52,11 @@ export function trackNextStepView() {
 
 export function trackNextStepClick() {
   postFunnelBeacon('next-step-click');
+}
+
+// Playable home page. Counted on the live site only, so previews and local checks do not
+// add to the numbers. `event` is one of the fixed names in backend/src/routes/funnel.js.
+export function trackPlay(event) {
+  if (typeof window === 'undefined' || window.location.origin !== SITE_ORIGIN) return;
+  postFunnelBeacon(`play-${event}`);
 }
