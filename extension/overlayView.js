@@ -254,7 +254,7 @@ function getOverlayCSS() {
     .av-run.warn .av-run-head strong { color: #f4c95d; }
     .av-run p { margin: 2px 0 0; }
     .av-run dl { display: grid; grid-template-columns: 1fr auto; gap: 1px 10px; margin: 4px 0 0; }
-    .av-run dt, .av-run dd { margin: 0; }
+    .av-run dt, .av-run dd { margin: 0; font-weight: 400; line-height: inherit; }
     .av-run dd { color: #e2e8f0; text-align: right; font-variant-numeric: tabular-nums; }
     .av-btn {
       border: none; border-radius: 6px; padding: 8px 14px; font-size: 13px;
