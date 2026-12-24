@@ -19,6 +19,14 @@
 Never leave it broken or mid-refactor. Smoke test (`node test/extension-settings-smoke.test.js`)
 must pass before any commit that touches it. The AGE dispatcher enforces this (fail-closed revert).
 
+## Losing-run cost and session summary: extension 2.4.27, phone bot 1.6.5 (Board yes 2026-12-24)
+
+Display only. Both panels show what a losing run costs before Start and a summary after Stop,
+from one shared block (`extension/runSummary.js`, same text in `webapp-bot/panel.js`;
+`test/run-summary.test.js` keeps them equal and holds the cost to the bot's own stakes).
+The desktop panel scrolls inside small windows. No line that sets a stake, a direction or a
+time was changed or removed. Release: 28 Dec 2026, after the home page's 24-hour watch.
+
 ## Trading-path fixes F1, F2, F4 — 2026-12-01 — Board-approved, Demo-tested, no version bump
 
 Board, 2026-11-30: "Yes, fix all three" (F1, F2, F4 of the 30 Nov audit; Demo test first).

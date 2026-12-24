@@ -67,7 +67,7 @@
     mobileAmountFallback: 'stop',
   };
   const state = {
-    version: '1.6.4-real-button',
+    version: '1.6.5-run-summary',
     jwt: null,
     userId: null,
     userEmail: null,
