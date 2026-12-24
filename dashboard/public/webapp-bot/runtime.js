@@ -114,6 +114,7 @@
     botInTrade: false,
     tradeLock: false,
     tradesCount: 0,
+    runTotals: null, // finished trades of this session, for the panel summary only
     settings: { ...defaultSettings },
     lastDirection: null,
     lastSignal: null,
@@ -154,6 +155,7 @@
         nextAmount: state.nextAmount,
         botTradesRemaining: state.botTradesRemaining,
         tradesCount: state.tradesCount,
+        runTotals: state.runTotals,
         lastDirection: state.lastDirection,
         settings: state.settings,
       }));
@@ -176,6 +178,7 @@
     state.nextAmount = Math.max(1, Number(saved.nextAmount) || state.settings.startAmount || 1);
     state.botTradesRemaining = Math.max(0, Number(saved.botTradesRemaining) || 0);
     state.tradesCount = Math.max(0, Number(saved.tradesCount) || 0);
+    state.runTotals = saved.runTotals || null;
     state.lastDirection = saved.lastDirection || null;
     state.botMode = saved.botMode || 'demo-martingale';
     if (saved.botRunning && !saved.botInTrade && state.botTradesRemaining >= 0) {
@@ -449,6 +452,7 @@
       nextAmount: state.nextAmount,
       botTradesRemaining: state.botTradesRemaining,
       tradesCount: state.tradesCount,
+      runTotals: state.runTotals,
       settings: state.settings,
       lastSignal: state.lastSignal,
       lastResult: state.lastResult,
@@ -2187,6 +2191,11 @@
         balanceBefore: amountBeforeTrade,
         balanceAfter,
       });
+      // Display only: the panel's end-of-session summary. It must never affect the trade loop.
+      try {
+        const summary = window.AvalisaRunSummary;
+        if (summary) state.runTotals = summary.add(state.runTotals, { result, amount, before: amountBeforeTrade, after: balanceAfter, payout: parseFloat(state.payout) });
+      } catch (_) {}
       applyMartingale(result);
       // applyMartingale stops the bot when the next step would exceed the amount ceiling.
       // Carrying on used to replace that stop reason with "bot result LOSS; next $X" and to
@@ -2364,6 +2373,7 @@
     state.martingaleStep = 0;
     state.nextAmount = Math.max(1, Number(state.settings.startAmount) || 1);
     state.tradesCount = 0;
+    state.runTotals = { account: state.demoMode === 'real' ? 'Real' : 'Demo' };
     aiLoadingSince = null;
     state.aiSkipStreak = 0;
     state.unknownResultStreak = 0;

@@ -21,6 +21,7 @@ const expectedIsolatedScripts = [
   'indicators.js',
   'poDom.js',
   'tradeResult.js',
+  'runSummary.js',
   'overlayView.js',
   'claimFlow.js',
   'telemetry.js',

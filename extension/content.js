@@ -1358,6 +1358,7 @@ async function runTradeCycleUnsafe(generation) {
     await quarantineUnresolvedTrade('Trade result is unknown.');
     return;
   }
+  recordRunTrade({ result, amount: safeAmount, before: balanceBefore, after: balanceAfter, payout: tradeMeta.payoutPct });
   applyMartingaleLogic(result);
   await persistRuntimeSession('resolved');
   if (!isCycleActive(generation)) return;
@@ -1420,6 +1421,89 @@ function applyMartingaleLogic(result) {
   }
 
   console.log(`[Avalisa] Martingale: result=${result} step=${state.martingaleStep} nextAmount=${state.currentAmount} multiplier=${multiplier}`);
+}
+
+// ─── Losing-run cost and session summary (display only) ───────────────────────
+// Nothing below decides, sizes or times a trade, and an error here is swallowed so it can
+// never stop one. The maths is in runSummary.js.
+const RUN_TOTALS_KEY = 'avalisaRunTotals';
+const RUN_TOTALS_MAX_AGE_MS = 30 * 60 * 1000;
+
+function readVisibleBalance() {
+  const demo = isDemoMode();
+  for (const sel of demo ? PO_SELECTORS.balance.demo : PO_SELECTORS.balance.real) {
+    const el = document.querySelector(sel);
+    if (!el || !isVisibleAccountBalanceElement(el)) continue;
+    const value = parseFloat(el.textContent.replace(/[^0-9.]/g, ''));
+    if (value > 0) return value;
+  }
+  return null;
+}
+
+function renderRunCost() {
+  try {
+    const box = document.getElementById('av-run-cost');
+    if (!box || state.running) return; // settings are locked while running: keep what Start showed
+    AvalisaRunSummary.paint(box, AvalisaRunSummary.cost({
+      start: parseFloat(document.getElementById('av-start-amount').value) || 1,
+      mult: document.getElementById('av-multiplier').value,
+      steps: document.getElementById('av-steps').value,
+      balance: readVisibleBalance(),
+    }));
+  } catch (err) { debugLog('[Avalisa] cost line:', err); }
+}
+
+function renderRunSummary() {
+  try {
+    const box = document.getElementById('av-run-summary');
+    if (!box) return;
+    const totals = state.runTotals;
+    if (totals && Number.isFinite(totals.base)) {
+      const opened = Math.max(totals.opened || 0, state.tradesCount - totals.base);
+      if (opened !== totals.opened) { totals.opened = opened; saveRunTotals(); }
+    }
+    AvalisaRunSummary.paint(box, state.running || !totals ? null
+      : AvalisaRunSummary.summary(totals, totals.opened, totals.account));
+  } catch (err) { debugLog('[Avalisa] session summary:', err); }
+}
+
+function saveRunTotals() {
+  try { chrome.storage.local.set({ [RUN_TOTALS_KEY]: { ...state.runTotals, savedAt: Date.now() } }); } catch (_) {}
+}
+
+function beginRunTotals() {
+  try {
+    state.runTotals = { base: state.tradesCount, opened: 0, account: isDemoMode() ? 'Demo' : 'Real' };
+    saveRunTotals();
+  } catch (_) { state.runTotals = null; }
+}
+
+function recordRunTrade({ result, amount, before, after, payout }) {
+  try {
+    if (!state.runTotals) return;
+    let exact = null;
+    for (const { payload } of state.recentCloseEvents) {
+      const deal = state.currentDealId && Array.isArray(payload?.deals)
+        ? payload.deals.find(d => d?.id === state.currentDealId) : null;
+      if (Number.isFinite(deal?.profit)) exact = deal.profit;
+    }
+    state.runTotals = AvalisaRunSummary.add(state.runTotals, { result, amount, exact, before, after, payout });
+    saveRunTotals();
+  } catch (err) { debugLog('[Avalisa] session totals:', err); }
+}
+
+// The page can reload in the middle of a session (amount recovery does it on purpose).
+function restoreRunTotals() {
+  try {
+    chrome.storage.local.get([RUN_TOTALS_KEY], data => {
+      const saved = data?.[RUN_TOTALS_KEY];
+      if (state.runTotals || !saved || Date.now() - Number(saved.savedAt || 0) > RUN_TOTALS_MAX_AGE_MS) return;
+      // The trade counter starts again at 0 after a reload unless the session itself resumes.
+      const { savedAt, ...totals } = saved;
+      state.runTotals = totals;
+      renderRunSummary();
+    });
+  } catch (_) {}
 }
 
 // ─── UI Overlay ────────────────────────────────────────────────────────────────
@@ -1546,6 +1630,8 @@ function bindOverlayEvents() {
     if (el) el.addEventListener('change', saveCurrentSettings);
   });
   document.getElementById('av-start-amount').addEventListener('change', saveCurrentSettings);
+  document.getElementById('av-start-amount').addEventListener('input', renderRunCost);
+  ['av-multiplier', 'av-steps'].forEach(id => document.getElementById(id).addEventListener('change', renderRunCost));
 
   // Payout Monitor inputs — persist directly to chrome.storage.local
   const payoutMin = document.getElementById('av-payout-min');
@@ -2021,6 +2107,7 @@ async function startBot() {
     updateStatus('running', `Resuming paused ladder at $${Number(pausedLadder.currentAmount).toFixed(2)} (step ${state.martingaleStep}, saved ${ageMin}m ago)`);
   }
 
+  beginRunTotals();
   const gen = startGeneration;
   updateUI();
   updateStatus('running', pausedLadder
@@ -2227,6 +2314,8 @@ function updateUI() {
 
     updateBottomStatus();
   }
+  renderRunCost();
+  renderRunSummary();
 }
 
 function updateStatus(type, message) {
@@ -2571,6 +2660,8 @@ async function init() {
     });
   });
 
+  restoreRunTotals();
+  setInterval(renderRunCost, 5000); // the balance can change while the bot is stopped
   setInterval(updateBottomStatus, 10000);
   // Tick the "checked Ns ago" line every second so the readout is visibly live.
   setInterval(updateSignalAge, 1000);

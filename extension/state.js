@@ -12,6 +12,7 @@ const state = {
   currentAmount: 0,
   martingaleStep: 0,
   tradesCount: 0,
+  runTotals: null, // finished trades of this session, for the panel summary only (runSummary.js)
   amountSetFailures: 0,
   recoveryReloads: 0,
   cycleErrorStreak: 0,

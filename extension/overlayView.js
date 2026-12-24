@@ -136,13 +136,17 @@ function getOverlayHTML() {
         </div>
       </div>
 
-      <div class="av-section av-controls">
+      <div class="av-section av-controls-section">
+        <div id="av-run-cost" class="av-run av-run-cost"><div class="av-run-head"><span>A losing run costs</span><strong data-run="value"></strong></div><p data-run="detail"></p></div>
+        <div class="av-controls">
         <button id="av-start-btn" class="av-btn av-btn-green">▶ Start</button>
         <button id="av-stop-btn" class="av-btn av-btn-red" disabled>■ Stop</button>
+        </div>
       </div>
 
       <div class="av-section av-status-block">
         <div id="av-status" class="av-status">Status: Stopped</div>
+        <div id="av-run-summary" class="av-run" hidden><div class="av-run-head"><span data-run="title"></span><strong data-run="value"></strong></div><dl data-run="rows"></dl><p data-run="note"></p></div>
         <!-- Live signal readout (Avalisa Bot only). Shows which of the four rules
              currently agree, so a scan that is working but unconvinced is
              visibly different from one that has stalled. -->
@@ -239,6 +243,16 @@ function getOverlayCSS() {
     }
     .av-sublink:hover { color: #C4B5FD; text-decoration: underline; }
     .av-controls { display: flex; gap: 8px; }
+    .av-run { font-size: 11px; line-height: 1.45; color: #a9b8cf; background: #10182a; border: 1px solid #2a4060; border-radius: 6px; padding: 7px 9px; margin: 6px 0; }
+    .av-run-cost { margin: 0 0 10px; }
+    .av-run[hidden], .av-run [hidden] { display: none; }
+    .av-run-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+    .av-run-head strong { font-size: 13px; font-weight: 700; color: #f1f5f9; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .av-run.warn .av-run-head strong { color: #f4c95d; }
+    .av-run p { margin: 2px 0 0; }
+    .av-run dl { display: grid; grid-template-columns: 1fr auto; gap: 1px 10px; margin: 4px 0 0; }
+    .av-run dt, .av-run dd { margin: 0; }
+    .av-run dd { color: #e2e8f0; text-align: right; font-variant-numeric: tabular-nums; }
     .av-btn {
       border: none; border-radius: 6px; padding: 8px 14px; font-size: 13px;
       font-weight: 600; cursor: pointer; transition: opacity 0.2s; flex: 1;
