@@ -91,6 +91,7 @@ test('session totals: result, lowest point, biggest trade, losing streak', () =>
 test('what a trade paid: Pocket Option’s figure first, then a balance change that fits the payout', () => {
   assert.equal(R.paid({ result: 'win', amount: 10, exact: 9.2, before: 100, after: 100 }), 9.2);
   assert.equal(R.paid({ result: 'win', amount: 10, before: 100, after: 109.2, payout: 92 }), 9.2);
+  assert.equal(R.paid({ result: 'win', amount: 1, before: 49999, after: 49999.88, payout: 92 }), 0.88, 'PO paid 88% on a 92% button');
   assert.equal(R.paid({ result: 'win', amount: 10, before: 100, after: 104, payout: 92 }), 9.2, 'balance still counting up');
   assert.equal(R.paid({ result: 'win', amount: 10, before: 100, after: 609.2, payout: 92 }), 9.2, 'a deposit is not a win');
   assert.equal(R.paid({ result: 'loss', amount: 10, before: 100, after: 100 }), -10);

@@ -48,9 +48,10 @@ var AvalisaRunSummary = (function () {
     return { value: usd(total), warn: !!runsOut || (balance !== null && total > balance / 2), detail: stakes + '. ' + (runsOut || then) };
   }
 
-  // What one finished trade paid. PO's own figure first; then the balance change, unless it
-  // disagrees with the payout shown at the order (a balance still counting up, or a trade the
-  // user placed by hand at the same time).
+  // What one finished trade paid. PO's own figure first; then the balance change, unless it is
+  // far from the payout shown at the order (a balance still counting up, or a trade the user
+  // placed by hand at the same time). PO can pay a few points off the rate it shows: 88% on
+  // a 92% button, 2026-12-25.
   function paid(t) {
     if (t.result === 'tie') return 0;
     if (t.result === 'loss') return -t.amount;
@@ -58,7 +59,7 @@ var AvalisaRunSummary = (function () {
     var change = t.before != null && t.after != null ? round(t.after - t.before) : null;
     var expected = t.payout > 0 ? round(t.amount * t.payout / 100) : null;
     if (expected === null) return change > 0 ? change : null;
-    return change !== null && Math.abs(change - expected) <= Math.max(0.02, expected * 0.02) ? change : expected;
+    return change !== null && Math.abs(change - expected) <= Math.max(0.02, t.amount * 0.15) ? change : expected;
   }
 
   function add(totals, t) {
